@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Исследования · Last Plan</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#141617;color:#f2f3ef;font:16px/1.45 system-ui,sans-serif;color-scheme:dark}
+main{max-width:640px;margin:auto;padding:24px 16px 60px}a{color:#b7dca4;text-decoration:none}
+h1{font-size:29px;letter-spacing:-1px;margin:22px 0 12px}h2{font-size:18px;margin:0 0 12px}
+section,form{border:1px solid #363a39;background:#1e2122;border-radius:18px;padding:18px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 10px}
+label,p,summary,small{font-size:14px;color:#b6bebb}select,input,button,textarea{font:inherit;font-size:16px;color:#fff;background:#2c3031;border:1px solid #404645;border-radius:11px;padding:11px;width:100%;margin-top:6px}
+button,summary{cursor:pointer}button{font-weight:600;min-height:46px}button:disabled{opacity:.45}button.primary{background:#bde49e;color:#162114;border:none}
+details{margin:16px 0}details label{display:block;margin-top:12px}progress{width:100%;accent-color:#bde49e;height:12px}
+#status{color:#dfead8;overflow-wrap:anywhere}.line{display:flex;justify-content:space-between;gap:10px;margin:9px 0;font-size:14px}.line b{font-variant-numeric:tabular-nums}#history{margin-bottom:12px}#stats{margin-top:18px}p:last-child{margin-bottom:0}
+</style></head>
+<body><main><a href="https://rzivem.github.io/last-plan/">‹ Last Plan</a>
+<h1>Исследования партий</h1>
+<section id="panel" hidden>
+<h2>Мои исследования</h2><select id="history" aria-label="Сохранённые исследования"></select>
+<div id="info"></div><progress id="bar" value="0" max="1"></progress>
+<small id="counts"></small>
+<p id="status" role="status"></p>
+<div class="grid"><button id="toggle" class="primary">Продолжить</button><button id="download">Скачать JSON</button></div>
+<div id="stats"></div>
+</section>
+<form id="form">
+<h2>Новое исследование</h2>
+<div class="grid">
+<label style="grid-column:1/-1">Выборка<select id="kind"><option value="group">Разные игроки</option><option value="single">Один случайный игрок</option></select></label>
+<label><span id="ratingLabel">Рейтинг обоих</span><select id="band"><option>0–399</option><option>400–699</option><option>700–999</option><option selected>1000–1299</option><option>1300–1599</option><option>1600–1899</option><option>1900–2199</option><option>2200–2499</option><option>2500–4000</option><option>0–4000</option></select></label>
+<label>Контроль<select id="clock">
+<optgroup label="Рапид"><option value="rapid">Весь рапид</option><option value="rapid:600" selected>10+0</option><option value="rapid:900+10">15+10</option><option value="rapid:1800">30+0</option></optgroup>
+<optgroup label="Блиц"><option value="blitz">Весь блиц</option><option value="blitz:180">3+0</option><option value="blitz:180+2">3+2</option><option value="blitz:300">5+0</option><option value="blitz:300+5">5+5</option></optgroup>
+<optgroup label="Пуля"><option value="bullet">Вся пуля</option><option value="bullet:60">1+0</option><option value="bullet:120+1">2+1</option></optgroup>
+</select></label>
+<label>Партий<input id="count" type="number" inputmode="numeric" min="1" max="500" value="10" required></label>
+<label id="interval" hidden>Интервал<select id="hours"><option value="0">Без паузы</option><option value="1">1 час</option><option value="6">6 часов</option><option value="24" selected>24 часа</option><option value="72">3 дня</option><option value="168">7 суток</option><option value="336">14 суток</option></select></label>
+<label id="capLabel">На игрока до<input id="cap" type="number" inputmode="numeric" min="1" max="500" value="2" required></label>
+</div>
+
+<label style="display:block;margin-top:12px">Глубина Stockfish<select id="depth"><option value="smart" selected>Умная · 0,12 с → 1 с</option><option value="10,120">Проба · 10 / 0,12 с</option><option value="12,500">Быстро · 12 / 0,5 с</option><option value="14,1000">Обычно · 14 / 1 с</option><option value="18,2500">Глубоко · 18 / 2,5 с</option></select></label>
+<small id="smartNote">Быстрый проход до глубины 10. При падении шансов от 4 п. п. или пропущенном мате — повторный расчёт до глубины 14 с лимитом 1 с на позицию.</small>
+<details><summary>Свои источники</summary>
+<label>Свои ники Chess.com через пробел<textarea rows="2" id="names" placeholder="По умолчанию случайные игроки"></textarea></label>
+<small id="sourceHint">Если указать ники, поиск ограничится тремя последними доступными месяцами этих игроков.</small>
+</details>
+<button id="start" class="primary" disabled>Начать исследование</button>
+<p id="error" role="alert">Загрузка…</p>
+<p>Только рейтинговые партии в обычные шахматы. <span id="hint">Рейтинг обоих проверяется на момент игры.</span> Партии выбираются случайно из недавних архивов игроков из открытых списков Chess.com и их соперников. У игроков разные шансы попасть в выборку.</p>
+</form>
+<p>Оставь вкладку открытой и экран включённым. При сворачивании анализ встанет на паузу. Данные хранятся в этом браузере отдельно от профиля. Скачай JSON до очистки данных сайта.</p>
+</main><script type="module" src="./research.js?v=2"></script></body></html>
