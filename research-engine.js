@@ -210,6 +210,16 @@ export function metrics(moves,fens,a,phaseOf){
   const cls=classifyMoves(moves,fens,a.whiteCp,a.best,gap,a.mpv,L);
   return {gap,phase,cls,clsV:CLS_V,loss:L.map(x=>x.loss),...computeAcc(a.whiteCp,phase,moves.length,L)};
 }
+export function principalLine(fen,text){
+  const c=new Chess(fen),line=[];
+  for(const u of text.trim().split(/\s+/).slice(0,7)){
+    if(!/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(u))break;
+    try{const m=c.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});
+      if(m.lan!==u)break;line.push(u);
+    }catch{break;}
+  }
+  return line;
+}
 async function evalPos(fen, job) {
   const legal = new Set(new Chess(fen).moves({verbose:true}).map(m => m.lan));
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -222,7 +232,7 @@ async function evalPos(fen, job) {
         const m = l.match(/score (cp|mate) (-?\d+)/), pv = l.match(/ pv (\S+)/), mp = l.match(/ multipv (\d+)/);
         if (m && pv && legal.has(pv[1])) {
           const cp = m[1] === 'mate' ? (+m[2] > 0 ? 100000 - 100 * +m[2] : -100000 - 100 * +m[2]) : +m[2];
-          if (isScore(cp)) lines[mp ? +mp[1] : 1] = { cp, pv: pv[1], depth: Number(l.match(/ depth (\d+)/)?.[1])||null };
+          if (isScore(cp)) lines[mp ? +mp[1] : 1] = { cp, pv: pv[1], continuation:l.slice(pv.index+4), depth: Number(l.match(/ depth (\d+)/)?.[1])||null };
         }
       }
       if (l.startsWith('bestmove')) bm = l.split(/\s+/)[1];
@@ -234,7 +244,7 @@ async function evalPos(fen, job) {
         const x = lines[k];
         if (x && !seen.has(x.pv)) { mpv.push([x.pv, x.cp]); seen.add(x.pv); }
       }
-      return { depth:l1.depth, cp: l1.cp, best: bm, cp2: l2 ? l2.cp : null, mpv };
+      return { pv:principalLine(fen,l1.continuation), depth:l1.depth, cp: l1.cp, best: bm, cp2: l2 ? l2.cp : null, mpv };
     }
     // Failed acceptance discards the worker before the queue advances.
   }

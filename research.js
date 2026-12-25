@@ -1,8 +1,8 @@
-import {replaceScore,replay,emptyAnalysis,appendScore,finishGame,summary,opponentSummary,exportStudy} from './research-core.js?v=3';
-import {deepTargets,readyBook,stopEngine,releaseEngine,evaluate} from './research-engine.js?v=2';
+import {replaceScore,replay,emptyAnalysis,appendScore,finishGame,summary,opponentSummary,exportStudy} from './research-core.js?v=4';
+import {deepTargets,readyBook,stopEngine,releaseEngine,evaluate} from './research-engine.js?v=4';
 import {openingCatalog} from './openings.js?v=3';
-import {GROUPS} from './weaknesses.js?v=1.1';
-import {sample,newStudy} from './research-sample.js?v=3';
+import {GROUPS,CAUSES} from './weaknesses.js?v=2';
+import {sample,newStudy} from './research-sample.js?v=4';
 const $=id=>document.getElementById(id),status=s=>$('status').textContent=s;
 const result=req=>new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error);});
 let db,run,games=[],busy=false,halt=false,controller,lock,last=0,budget;
@@ -38,6 +38,21 @@ function draw(){
   if(n){
     line('Средняя точность',s.accuracy.toFixed(1)+'%');
     line(run.target?'Ошибки игрока':'Ошибки обеих сторон',s.weaknesses.errors);
+    const w=s.weaknesses,unknown=w.groups.unknown;
+    line('Без объяснения',unknown.errors+' / '+w.errors);
+    if(w.episodes<w.errors)line('Эпизодов с учётом повторов',w.episodes);
+    const audit=document.createElement('details'),head=document.createElement('summary');
+    head.textContent='Распознавание по стадиям и причинам';audit.append(head);
+    if(w.legacyGames){
+      const note=document.createElement('small');note.textContent='Включены старые разборы. Общие ошибки эндшпиля учтены как нераспознанные.';audit.append(note);
+    }
+    for(const [key,p] of Object.entries(w.unresolvedByPhase)){
+      if(p.errors)line(({open:'Дебют',mid:'Миттельшпиль',end:'Эндшпиль'})[key]+' · без причины',p.unresolved+' / '+p.errors,audit);
+    }
+    const label=document.createElement('small');label.textContent='Срабатывания причин и доля веса';audit.append(label);
+    for(const [key,c] of Object.entries(w.causes).sort((a,b)=>b[1].weight-a[1].weight))
+      if(c.errors)line(CAUSES[key][1],c.errors+' · '+c.sharePercent.toFixed(1)+'%',audit);
+    box.append(audit);
     if(o.smart)line('Углублено позиций',games.reduce((n,g)=>n+(g.analysis.refined?.length||0),0));
     if(run.target){
       const note=document.createElement('small');

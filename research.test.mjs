@@ -114,3 +114,68 @@ test('opponents are separated by their own ratings and exact clock, across both 
  assert.equal(exportStudy({...newStudy(single),target:'testa'},games).opponents.cohorts.length,3);
  assert.throws(()=>opponentSummary(games,'absent'));
 });
+
+import {Chess} from './vendor/chess.js';
+import {summarizeWeaknesses,assessPosition} from './weaknesses.js';
+import {principalLine,evaluate,releaseEngine} from './research-engine.js';
+import {variation} from './research-tactics.js';
+function decision(history,played,best,reply,cp,after){
+ const c=new Chess();let previous;
+ for(const san of history.split(' '))previous=c.move(san);
+ return assessPosition({previous,fen:c.fen(),ply:history.split(' ').length,played,best,reply,cp,after,lines:[[best,cp]]});
+}
+test('intermediate check before recapture and the decision allowing it',()=>{
+ const h='e4 e5 Bc4 Nc6 d3 Nf6 Nc3 Bc5 Nf3 O-O Bg5 Na5 Nd5 Be7 Bb3';
+ assert.equal(decision(h,'a5b3','f6d5','d5e7',425,-7).cause,'allowedIntermezzo');
+ assert.equal(decision(h+' Nxb3','a2b3','d5e7','f6d5',7,-566).cause,'earlyRecapture');
+});
+test('queen countercheck works against all four evasions',()=>{
+ const h='e4 e5 Nf3 Nc6 Nc3 Bc5 Bc4 d6 d3 Nd4 Nxd4 exd4 Qf3 Nf6 Nd5';
+ const x=decision(h,'c8g4','f6d5','d5f6',-11,-715);
+ assert.equal(x.cause,'allowedIntermezzo');assert.equal(x.detail.defenses,4);
+ assert.equal(decision(h+' Bg4','f3g3','d5f6','d8d7',715,273).cause,'missedIntermezzo');
+});
+test('restricted queen is not declared trapped, and episodes preserve original weights',()=>{
+ const h='e4 e5 Bc4 Nf6 d4 exd4 Qxd4 Nc6 Qe3 Be7 Bd2 O-O Nc3 d6 Nge2 Ne5 Bb3 Nfg4 Qg3';
+ const r=decision(h,'c7c6','e7h4','h2h4',569,-15);
+ assert.equal(r.cause,'missedRestriction');assert.equal(r.detail.safe.length,2);
+ const s=summarizeWeaknesses([{version:2,gameId:'test',color:'black',counts:{},decisions:4,
+  errors:[r,{...r,ply:r.ply+2},{...r,ply:r.ply+6}]}]);
+ assert.equal(s.episodes,2);assert.equal(s.errors,3);assert.equal(s.totalWeight,3*r.weight);
+ assert.equal(s.recurring[0].plies.length,2);
+});
+test('bishop has no safe retreat, same position with no loss gets no weight',()=>{
+ const h='Nf3 c5 Nc3 d5 e3 Bg4 h3 Bh5 Be2 Nf6 b3';
+ assert.equal(decision(h,'g7g6','b8c6','g2g4',23,-341).cause,'allowedTrap');
+ assert.equal(decision(h,'g7g6','b8c6','g2g4',23,20).weight,0);
+});
+test('v1 generic ending is counted as unresolved, original record retained',()=>{
+ const old={version:1,decisions:1,counts:{},errors:[{phase:'end',cause:'endError',weight:2,loss:17,allocations:[{cause:'endError',group:'ending',fraction:1}]}]};
+ const s=summarizeWeaknesses([old]);
+ assert.equal(s.groups.unknown.weight,2);assert.equal(s.groups.ending.errors,0);
+ assert.equal(s.unresolvedByPhase.end.unresolved,1);assert.equal(old.errors[0].cause,'endError');
+});
+test('UCI parsing preserves the legal best PV, independent from other variants and replaceable on resume',async()=>{
+ const fen=new Chess().fen(),line='e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 d2d3 f8c5';
+ const previous=globalThis.Worker;
+ globalThis.Worker=class {
+  postMessage(cmd){
+   if(cmd==='isready')this.onmessage({data:'readyok'});
+   if(cmd.startsWith('go ')){
+    this.onmessage({data:'info depth 13 multipv 1 score cp 20 nodes 1 pv '+line});
+    this.onmessage({data:'info depth 13 multipv 2 score cp 10 nodes 2 pv d2d4 d7d5'});
+    this.onmessage({data:'bestmove e2e4 ponder e7e5'});
+   }
+  }
+  terminate(){}
+ };
+ try{
+  const r=await evaluate(fen,{d:13,t:1000});
+  assert.deepEqual(r.pv,line.split(' ').slice(0,7));
+  const a=emptyAnalysis();delete a.pv;appendScore(a,r,0);assert.deepEqual(a.pv[0],r.pv);
+  replaceScore(a,{...r,pv:['e2e4','c7c5']},0);assert.deepEqual(a.pv[0],['e2e4','c7c5']);
+  assert.deepEqual(principalLine(fen,'e2e4 e2e4'),['e2e4']);
+  assert.equal(variation(fen,['e2e4','e2e4'],'e2e4'),null);
+  assert.equal(variation(fen,r.pv,'d2d4'),null);
+ }finally{releaseEngine();globalThis.Worker=previous;}
+});

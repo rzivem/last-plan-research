@@ -7,7 +7,8 @@ import {detectNeutral} from './neutral.js?v=4';
 import {see} from './style-v4.js?v=4';
 import {openingLine,phaseOf} from './openings.js?v=3';
 
-export const WEAKNESS_VERSION=1;
+import {researchCause} from './research-tactics.js?v=1';
+export const WEAKNESS_VERSION=2;
 export const GROUPS={
   awareness:'Тактическая внимательность',tactics:'Реализация тактики',
   opening:'Дебют и развитие',king:'Безопасность короля',pawns:'Пешечная структура',
@@ -37,6 +38,19 @@ export const CAUSES={
   giveaway:['material','Убыточная отдача материала','28.17'],
   opposition:['ending','Потеря оппозиции','19.11'],stalemate:['ending','Пат в выигранной позиции'],
   endError:['ending','Другая ошибка в эндшпиле','28.14'],
+  allowedTrap:['awareness','Нападение без безопасного отхода фигуры','28.18'],
+  missedTrap:['tactics','Упущенная ловушка фигуры','28.19'],
+  allowedIntermezzo:['awareness','Допущенный промежуточный шах','28.20'],
+  missedIntermezzo:['tactics','Упущенный промежуточный шах','28.21'],
+  earlyRecapture:['tactics','Ответное взятие вместо промежуточного шаха','28.22'],
+  lostSequence:['awareness','Потеря материала в варианте движка','28.23'],
+  missedSequence:['tactics','Упущенный выигрыш в варианте движка','28.24'],
+  removedGuard:['awareness','Снятие защиты','28.25'],
+  lostPawn:['material','Потеря пешки','28.26'],
+  allowedRestriction:['awareness','Допущенное нападение на стеснённого ферзя','28.27'],
+  missedRestriction:['tactics','Упущенное нападение на стеснённого ферзя','28.28'],
+  allowedForcedMate:['king','Допущенный форсированный мат','28.30'],
+  missedForcedMate:['tactics','Упущенный форсированный мат','28.31'],
   unknown:['unknown','Причина не установлена']
 };
 const chance=x=>100/(1+Math.exp(-.00368208*Math.max(-1000,Math.min(1000,x))));
@@ -96,7 +110,7 @@ function sameThreat(optimal,u,kind,ply){
   return tactic(events(optimal.fen(),u,{ply:ply+1}))===kind;
 }
 const missed={fork:'missedFork',pin:'missedPin',skewer:'missedSkewer',discovery:'missedDiscovery'};
-export function assessPosition({fen,played,best,reply,cp,after,lines,ply=0,previous,twoBack,opening=null}){
+export function assessPosition({fen,played,best,reply,cp,after,lines,ply=0,previous,twoBack,opening=null,bestLine,replyLine}){
   if(!score(cp)||!score(after)||!uci(played)||!uci(best)||!Array.isArray(lines)||
     lines[0]?.[0]!==best||lines[0]?.[1]!==cp)return null;
   const c=new Chess(fen), legal=c._moves();
@@ -146,6 +160,12 @@ export function assessPosition({fen,played,best,reply,cp,after,lines,ply=0,previ
   if(bestMate&&!move.san.endsWith('#'))return result('missedMate','best');
   if(chosen.isStalemate()&&cp>0)return result('stalemate','played');
   if(answer?.san.endsWith('#'))return result(own.has('28.9')?'greedy':'allowedMate','reply');
+  const explain=()=>researchCause({fen,move,top,answer,previous,optimal,chosen,cp,value,loss,bestLine,replyLine});
+  const attributed=x=>({...result(x.cause,x.source),detail:x.facts});
+  if(cp>90000||value< -90000){
+    const x=explain();
+    if(x&&x.cause.endsWith('ForcedMate'))return attributed(x);
+  }
   const gain=answer?.captured?see(chosen.fen(),answer.lan):0;
   const gave=see(fen,played);
   const won=move.captured?gave:0;
@@ -169,7 +189,8 @@ export function assessPosition({fen,played,best,reply,cp,after,lines,ply=0,previ
   if(answer&&has(enemy,'14.12','14.13','15.6')&&answer.piece==='r')return result('invasion','reply');
   if(answer&&enemy.has('14.3'))return result('outpost','reply');
   if(answer&&answer.to===move.to&&gain>0&&gave!==null&&gave<0)return result('giveaway','reply');
-  return result(phase==='end'?'endError':'unknown','context');
+  const extra=explain();
+  return extra?attributed(extra):result('unknown','context');
 }
 
 function validate(c,a,i){
@@ -214,7 +235,7 @@ export async function scanWeaknesses(g,{catalog=null,active=()=>true}={}){
     if(!a.best[i])continue;
     const r=assessPosition({fen:fens[i],played:g.moves[i],best:a.best[i],reply:a.best[i+1],
       cp:sign*a.whiteCp[i],after:sign*a.whiteCp[i+1],lines:a.mpv[i],ply:i,
-      previous:history[i-1],twoBack:history[i-2],opening:line[i]??null});
+      bestLine:a.pv?.[i],replyLine:a.pv?.[i+1],previous:history[i-1],twoBack:history[i-2],opening:line[i]??null});
     if(r){
       decisions++;
       for(const k of r.opportunities)counts[k]=(counts[k]||0)+1;
@@ -228,19 +249,39 @@ export function summarizeWeaknesses(results){
   const row=()=>({errors:0,games:0,weight:0,lossSum:0,measuredErrors:0,opportunityGames:0});
   const groups=Object.fromEntries(Object.keys(GROUPS).map(k=>[k,row()]));
   const causes=Object.fromEntries(Object.keys(CAUSES).map(k=>[k,row()]));
-  const report={version:WEAKNESS_VERSION,analyzedGames:0,skipped:0,decisions:0,errors:0,totalWeight:0,groups,causes};
+  const report={version:WEAKNESS_VERSION,analyzedGames:0,legacyGames:0,skipped:0,decisions:0,errors:0,totalWeight:0,groups,causes};
+  report.unresolvedByPhase=Object.fromEntries(['open','mid','end'].map(k=>[k,{errors:0,weight:0,unresolved:0,unresolvedWeight:0}]));
+  report.episodes=0;report.recurring=[];
   for(const r of results){
-    if(!r||r.version!==WEAKNESS_VERSION){report.skipped++;continue;}
+    if(!r||![1,WEAKNESS_VERSION].includes(r.version)){report.skipped++;continue;}
+    if(r.version===1)report.legacyGames++;
     report.analyzedGames++;report.decisions+=r.decisions;
     for(const [k,n] of Object.entries(r.counts)){
       causes[k].opportunities=(causes[k].opportunities||0)+n;
       if(n)causes[k].opportunityGames++;
     }
     const seen=new Set();
+    let last=null;
     for(const e of r.errors){
+      const phase=report.unresolvedByPhase[e.phase];
+      if(phase){
+        phase.errors++;phase.weight+=e.weight;
+        if(e.cause==='unknown'||e.cause==='endError'){phase.unresolved++;phase.unresolvedWeight+=e.weight;}
+      }
+      // Only chain adjacent decisions with the same concrete attack and
+      // target. No statistical discount is applied to the original losses.
+      const key=e.detail?.square&&['allowedTrap','missedTrap','allowedRestriction','missedRestriction'].includes(e.cause)
+        ?[e.cause,e.source==='best'?e.best:e.reply,e.detail.square].join('/') : null;
+      if(key&&last?.key===key&&last.plies.at(-1)+2===e.ply){
+        last.plies.push(e.ply);last.weight+=e.weight;
+        if(last.plies.length===2)report.recurring.push(last);
+      }else{
+        report.episodes++;
+        last=key?{key,gameId:r.gameId,color:r.color,plies:[e.ply],weight:e.weight}:null;
+      }
       report.errors++;report.totalWeight+=e.weight;
       if(e.measured)causes[e.cause].measuredErrors++;
-      for(const part of e.allocations)for(const x of [groups[part.group],causes[part.cause]]){
+      for(const part of e.allocations)for(const x of part.cause==='endError'?[groups.unknown,causes.unknown]:[groups[part.group],causes[part.cause]]){
         if(!seen.has(x)){x.games++;seen.add(x);}
         x.weight+=e.weight*part.fraction;x.lossSum+=e.loss;x.errors++;
       }

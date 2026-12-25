@@ -1,9 +1,9 @@
 import {Chess} from './vendor/chess.js';
-import {scanWeaknesses,summarizeWeaknesses,GROUPS,CAUSES} from './weaknesses.js?v=1.1';
+import {scanWeaknesses,summarizeWeaknesses,GROUPS,CAUSES} from './weaknesses.js?v=2';
 import {neutralReview} from './neutral.js?v=4';
 import {phaseOf,openingLine} from './openings.js?v=3';
 import {prepare,playerTraits} from './style-v4.js?v=4';
-import {metrics,inBook} from './research-engine.js?v=2';
+import {metrics,inBook} from './research-engine.js?v=4';
 
 export const mix=items=>{
   const a=[...items];
@@ -60,9 +60,10 @@ export function replay(g){
   for(const u of g.moves){c.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});fens.push(c.fen());}
   return fens;
 }
-export function emptyAnalysis(){return {v:4,whiteCp:[],best:[],mpv:[],depth:[],milliseconds:[]};}
+export function emptyAnalysis(){return {v:4,pv:[],whiteCp:[],best:[],mpv:[],depth:[],milliseconds:[]};}
 export function appendScore(a,r,i){
   if(!Number.isFinite(r.cp)||a.whiteCp.length!==i||!Array.isArray(r.mpv)||(!r.terminal&&(!r.best||r.mpv[0]?.[0]!==r.best||r.mpv[0][1]!==r.cp)))throw Error('Неполная оценка Stockfish');
+  (a.pv??=Array(i).fill(null)).push(r.pv??null);
   a.whiteCp.push(i%2?-r.cp:r.cp);a.best.push(r.best);a.mpv.push(r.mpv);
   a.depth.push(r.depth??null);a.milliseconds.push(r.ms??null);
 }
@@ -137,10 +138,10 @@ export function opponentSummary(games,target){
   return {method:'opponents-of-target',...aggregate(observations),cohorts};
 }
 export function exportStudy(run,games){
-  return {schema:'last-plan.research.v3',createdAt:run.started,exportedAt:Date.now(),parameters:run.options,
+  return {schema:'last-plan.research.v4',createdAt:run.started,exportedAt:Date.now(),parameters:run.options,
     sample:{target:run.target||null,method:run.options.single?'Single account, target rating only. Latest qualifying games first, minimum elapsed time between game ends. Random search favors active accounts.':'Random public player lists or supplied seeds, shuffled recent monthly archives and opponents; both ratings inclusive; unique rated standard games, min 2 plies. Not a uniform Chess.com sample.',
     archives:run.archives,lists:run.lists,accountsChecked:run.checked.length,requests:run.requests,completed:games.length,requested:run.options.count},
-    conventions:{engine:'Stockfish 19 lite single, MultiPV 5, depth and time limits per position',refined:'Positions rechecked with deep limits, zero based; depth records achieved depth',whiteCp:'white POV',mpv:'side to move, first move and score',ply:'zero-based',events:'neutral detector IDs per ply',weaknesses:run.target?'Summary only for target. Repeated primary causes in distinct games. Raw games include both sides. Opponents is a separate convenience sample, grouped by own rating at game time and exact control.':'Both colors. One loss per decision, allocated fractions. Conditional rates use measured opportunities. Game count in weakness summary counts player-games.',style:'Individual game, no Maia. Sparse axes may be null.',groups:GROUPS,causes:CAUSES},
+    conventions:{pv:'Best Stockfish line per position in UCI, up to 7 plies. Before and after lines are independent. Null for older or terminal positions.',detector:'Weaknesses v2. Original scores unchanged. v1 endError counts as unresolved. Episodes are supplementary.',engine:'Stockfish 19 lite single, MultiPV 5, depth and time limits per position',refined:'Positions rechecked with deep limits, zero based; depth records achieved depth',whiteCp:'white POV',mpv:'side to move, first move and score',ply:'zero-based',events:'neutral detector IDs per ply',weaknesses:run.target?'Summary only for target. Repeated primary causes in distinct games. Raw games include both sides. Opponents is a separate convenience sample, grouped by own rating at game time and exact control.':'Both colors. One loss per decision, allocated fractions. Conditional rates use measured opportunities. Game count in weakness summary counts player-games.',style:'Individual game, no Maia. Sparse axes may be null.',groups:GROUPS,causes:CAUSES},
     summary:summary(games,run.target),opponents:opponentSummary(games,run.target),games};
 }
 
@@ -148,6 +149,7 @@ export function replaceScore(a,r,i){
   const temp=emptyAnalysis();
   appendScore(temp,r,0);
   if(i<0||i>=a.best.length)throw Error('Нет исходной позиции');
+  a.pv??=Array(a.best.length).fill(null);
   temp.whiteCp[0]*=i%2?-1:1;
   for(const key of Object.keys(temp))if(Array.isArray(temp[key]))a[key][i]=temp[key][0];
   (a.refined??=[]).push(i);
