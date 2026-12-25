@@ -1,4 +1,4 @@
-import {mix,userList,sources,pickGames,eligible,parseGame,gameKey} from './research-core.js?v=2';
+import {mix,userList,sources,pickGames,eligible,parseGame,gameKey} from './research-core.js?v=3';
 
 export function newStudy(options){
   return {id:crypto.randomUUID(),started:Date.now(),options,checked:[],requests:0,archives:0,lists:[],

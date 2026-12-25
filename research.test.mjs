@@ -91,3 +91,26 @@ test('smart pass checks both sides of losses, no duplicate or terminal evaluatio
  assert.throws(()=>replaceScore(a,{cp:null},3));assert.equal(a.whiteCp[3],-250);
  assert.deepEqual(deepTargets(moves.slice(0,2),a),[]);
 });
+
+import {opponentSummary,ratingBand} from './research-core.js';
+test('opponents are separated by their own ratings and exact clock, across both colors',()=>{
+ const fake=(id,targetIndex,rating,clock,mode,name='same')=>{
+   const players=[{name,rating},{name:'testa',rating:800}];
+   if(targetIndex===0)players.reverse();
+   const side=i=>({result:i===targetIndex?'w':'l',weaknesses:{version:1,gameId:id,decisions:1,counts:{},errors:[]}});
+   return {id,date:1000,players,clock,mode,moves:['a','b'],events:[['white-event'],['black-event']],analysis:{acc:{w:60,b:90},cls:['mistake','best']},sides:[side(0),side(1)]};
+ };
+ const games=[fake('a',0,699,'600','rapid'),fake('b',1,700,'600+0','rapid'),
+   fake('c',1,700,'600','rapid'),fake('d',0,700,'900+10','rapid','another')];
+ const target=summary(games,'testa'),o=opponentSummary(games,'testa');
+ assert.equal(target.players,1);assert.equal(target.results.w,4);assert.equal(o.games,4);
+ assert.equal(o.players,2);assert.equal(o.results.l,4);
+ assert.equal(o.weaknesses.analyzedGames,4);assert.equal(o.accuracy,75);
+ assert.deepEqual(o.motifs,{'black-event':2,'white-event':2});
+ assert.deepEqual(o.cohorts.map(c=>[c.lo,c.clock,c.games,c.players]),[[400,'600',1,1],[700,'600',2,1],[700,'900+10',1,1]]);
+ assert.deepEqual(o.cohorts[1].gameIds,['b','c']);assert.equal(o.cohorts[1].accuracy,60);
+ assert.deepEqual([ratingBand(399),ratingBand(400),ratingBand(2499),ratingBand(2500)],[[0,399],[400,699],[2200,2499],[2500,null]]);
+ assert.equal(opponentSummary(games,null),null);
+ assert.equal(exportStudy({...newStudy(single),target:'testa'},games).opponents.cohorts.length,3);
+ assert.throws(()=>opponentSummary(games,'absent'));
+});

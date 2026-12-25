@@ -87,34 +87,61 @@ export async function finishGame(g,a,fens,catalog,active=()=>true){
   }
   return {...g,analysis,opening,events,sides};
 }
-export function summary(games,target=null){
-  const players=new Set(),rows=[],acc=[],motifs={},grades={};
-  for(const g of games){
-    if(target){
-      const i=g.players.findIndex(p=>p.name===target);
-      if(i<0)throw Error('Посторонняя партия в исследовании');
-      players.add(target);
-      rows.push(g.sides[i].weaknesses);acc.push(g.analysis.acc[i?'b':'w']);
-      for(let j=i;j<g.moves.length;j+=2){
-        for(const id of g.events[j])motifs[id]=(motifs[id]||0)+1;
-        const k=g.analysis.cls[j];grades[k]=(grades[k]||0)+1;
-      }
-      continue;
+// Each observation is one side of one analyzed game. Both the main
+// report and opponent cohorts use exactly the same metric definitions.
+function aggregate(observations){
+  const players=new Set(),rows=[],acc=[],motifs={},grades={},results={w:0,d:0,l:0};
+  for(const [g,i] of observations){
+    players.add(g.players[i].name);
+    rows.push(g.sides[i].weaknesses);acc.push(g.analysis.acc[i?'b':'w']);
+    results[g.sides[i].result]++;
+    for(let j=i;j<g.moves.length;j+=2){
+      for(const id of g.events[j])motifs[id]=(motifs[id]||0)+1;
+      const k=g.analysis.cls[j];grades[k]=(grades[k]||0)+1;
     }
-    g.players.forEach(p=>players.add(p.name));
-    rows.push(...g.sides.map(s=>s.weaknesses));acc.push(g.analysis.acc.w,g.analysis.acc.b);
-    for(const ids of g.events)for(const id of ids)motifs[id]=(motifs[id]||0)+1;
-    for(const k of g.analysis.cls)grades[k]=(grades[k]||0)+1;
   }
-  return {games:games.length,players:players.size,accuracy:acc.length?acc.reduce((s,v)=>s+v,0)/acc.length:null,
-    target,repeated:target?repeats(rows):[],motifs,grades,weaknesses:summarizeWeaknesses(rows)};
+  return {games:new Set(observations.map(([g])=>g.id)).size,players:players.size,
+    accuracy:acc.length?acc.reduce((s,v)=>s+v,0)/acc.length:null,results,
+    motifs,grades,weaknesses:summarizeWeaknesses(rows)};
+}
+function sideOf(g,target){
+  const i=g.players.findIndex(p=>p.name===target);
+  if(i<0)throw Error('Посторонняя партия в исследовании');
+  return i;
+}
+export function summary(games,target=null){
+  const observations=games.flatMap(g=>target?[[g,sideOf(g,target)]]:[[g,0],[g,1]]);
+  return {...aggregate(observations),target,
+    repeated:target?repeats(observations.map(([g,i])=>g.sides[i].weaknesses)):[]};
+}
+export function ratingBand(rating){
+  if(rating<400)return [0,399];
+  if(rating>=2500)return [2500,null];
+  const lo=400+Math.floor((rating-400)/300)*300;
+  return [lo,lo+299];
+}
+export function opponentSummary(games,target){
+  if(!target)return null;
+  const buckets=new Map(),observations=games.map(g=>[g,1-sideOf(g,target)]);
+  for(const [g,i] of observations){
+    const [lo,hi]=ratingBand(g.players[i].rating);
+    const clock=String(g.clock).replace(/\+0$/,'');
+    const key=JSON.stringify([lo,hi,g.mode,clock]);
+    if(!buckets.has(key))buckets.set(key,{lo,hi,mode:g.mode,clock,observations:[]});
+    buckets.get(key).observations.push([g,i]);
+  }
+  const cohorts=[...buckets.values()].map(({observations:obs,...key})=>({
+    ...key,...aggregate(obs),meanRating:obs.reduce((s,[g,i])=>s+g.players[i].rating,0)/obs.length,
+    gameIds:obs.map(([g])=>g.id),firstGame:Math.min(...obs.map(([g])=>g.date)),lastGame:Math.max(...obs.map(([g])=>g.date))
+  })).sort((a,b)=>a.lo-b.lo||a.mode.localeCompare(b.mode)||a.clock.localeCompare(b.clock));
+  return {method:'opponents-of-target',...aggregate(observations),cohorts};
 }
 export function exportStudy(run,games){
-  return {schema:'last-plan.research.v2',createdAt:run.started,exportedAt:Date.now(),parameters:run.options,
+  return {schema:'last-plan.research.v3',createdAt:run.started,exportedAt:Date.now(),parameters:run.options,
     sample:{target:run.target||null,method:run.options.single?'Single account, target rating only. Latest qualifying games first, minimum elapsed time between game ends. Random search favors active accounts.':'Random public player lists or supplied seeds, shuffled recent monthly archives and opponents; both ratings inclusive; unique rated standard games, min 2 plies. Not a uniform Chess.com sample.',
     archives:run.archives,lists:run.lists,accountsChecked:run.checked.length,requests:run.requests,completed:games.length,requested:run.options.count},
-    conventions:{engine:'Stockfish 19 lite single, MultiPV 5, depth and time limits per position',refined:'Positions rechecked with deep limits, zero based; depth records achieved depth',whiteCp:'white POV',mpv:'side to move, first move and score',ply:'zero-based',events:'neutral detector IDs per ply',weaknesses:run.target?'Summary only for target. Repeated primary causes in distinct games. Raw games include both sides.':'Both colors. One loss per decision, allocated fractions. Conditional rates use measured opportunities. Game count in weakness summary counts player-games.',style:'Individual game, no Maia. Sparse axes may be null.',groups:GROUPS,causes:CAUSES},
-    summary:summary(games,run.target),games};
+    conventions:{engine:'Stockfish 19 lite single, MultiPV 5, depth and time limits per position',refined:'Positions rechecked with deep limits, zero based; depth records achieved depth',whiteCp:'white POV',mpv:'side to move, first move and score',ply:'zero-based',events:'neutral detector IDs per ply',weaknesses:run.target?'Summary only for target. Repeated primary causes in distinct games. Raw games include both sides. Opponents is a separate convenience sample, grouped by own rating at game time and exact control.':'Both colors. One loss per decision, allocated fractions. Conditional rates use measured opportunities. Game count in weakness summary counts player-games.',style:'Individual game, no Maia. Sparse axes may be null.',groups:GROUPS,causes:CAUSES},
+    summary:summary(games,run.target),opponents:opponentSummary(games,run.target),games};
 }
 
 export function replaceScore(a,r,i){

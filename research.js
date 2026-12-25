@@ -1,8 +1,8 @@
-import {replaceScore,replay,emptyAnalysis,appendScore,finishGame,summary,exportStudy} from './research-core.js?v=2';
+import {replaceScore,replay,emptyAnalysis,appendScore,finishGame,summary,opponentSummary,exportStudy} from './research-core.js?v=3';
 import {deepTargets,readyBook,stopEngine,releaseEngine,evaluate} from './research-engine.js?v=2';
 import {openingCatalog} from './openings.js?v=3';
 import {GROUPS} from './weaknesses.js?v=1.1';
-import {sample,newStudy} from './research-sample.js?v=2';
+import {sample,newStudy} from './research-sample.js?v=3';
 const $=id=>document.getElementById(id),status=s=>$('status').textContent=s;
 const result=req=>new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error);});
 let db,run,games=[],busy=false,halt=false,controller,lock,last=0,budget;
@@ -31,9 +31,9 @@ function draw(){
   $('counts').textContent='Игроков '+s.players+' · Архивов '+run.archives+' · Позиций '+(games.reduce((t,g)=>t+g.moves.length+1,0)+(run.work?.a.whiteCp.length||0));
   $('bar').max=goal();$('bar').value=n;
   const box=$('stats');box.replaceChildren();
-  function line(name,value){
+  function line(name,value,parent=box){
     const row=document.createElement('div'),b=document.createElement('b');
-    row.className='line';b.textContent=value;row.append(name,b);box.append(row);
+    row.className='line';b.textContent=value;row.append(name,b);parent.append(row);
   }
   if(n){
     line('Средняя точность',s.accuracy.toFixed(1)+'%');
@@ -49,6 +49,32 @@ function draw(){
       const title=document.createElement('small');title.textContent='Доля общего веса ошибок';box.append(title);
       for(const [k,v] of Object.entries(s.weaknesses.groups).sort((a,b)=>b[1].weight-a[1].weight))
         if(v.weight)line(GROUPS[k],v.sharePercent.toFixed(1)+'%');
+    }
+    if(run.target){
+      const o=opponentSummary(games,run.target);
+      const detail=document.createElement('details'),head=document.createElement('summary');
+      head.textContent='Соперники · '+o.games+' партий, '+o.players+' игроков';
+      detail.append(head);
+      const note=document.createElement('small');
+      note.textContent='Отдельная выборка по партиям с исследуемым игроком. Рейтинг и контроль каждой партии.';
+      detail.append(note);
+      const percent=s=>s.accuracy===null?'—':s.accuracy.toFixed(1)+'%';
+      line('Средняя точность',percent(o),detail);
+      line('Всего ошибок',o.weaknesses.errors,detail);
+      for(const c of o.cohorts){
+        const group=document.createElement('details'),title=document.createElement('summary');
+        const [seconds,inc='0']=c.clock.split('+'),clock=/^\d+$/.test(seconds)?Number(seconds)/60+'+'+inc:c.clock;
+        title.textContent=(c.hi===null?c.lo+'+':c.lo+'–'+c.hi)+' · '+({rapid:'Рапид',blitz:'Блиц',bullet:'Пуля'}[c.mode]||c.mode)+' '+clock+' · '+c.games+' п.';
+        group.append(title);
+        line('Игроков',c.players,group);
+        line('Точность',percent(c),group);
+        line('П / Н / Пор.',[c.results.w,c.results.d,c.results.l].join(' / '),group);
+        line('Ошибок',c.weaknesses.errors,group);
+        for(const [k,v] of Object.entries(c.weaknesses.groups).sort((a,b)=>b[1].weight-a[1].weight))
+          if(v.weight)line(GROUPS[k],v.sharePercent.toFixed(1)+'%',group);
+        detail.append(group);
+      }
+      box.append(detail);
     }
   }
   controls();
@@ -152,7 +178,7 @@ function settings(){
   $('ratingLabel').textContent=single?'Рейтинг игрока':'Рейтинг обоих';
   $('smartNote').hidden=$('depth').value!=='smart';
   $('sourceHint').textContent=single?'Можно указать один ник или список для случайного выбора одного игрока.':'Поиск только по трём последним доступным месяцам указанных игроков.';
-  $('hint').textContent=single?'Рейтинг проверяется только у выбранного игрока. Отбор от новых партий к старым по времени окончания. В сводке только его ходы.':'Рейтинг обоих проверяется на момент игры.';
+  $('hint').textContent=single?'Рейтинг проверяется только у выбранного игрока. Отбор от новых партий к старым по времени окончания. Сводки игрока и соперников разделены.':'Рейтинг обоих проверяется на момент игры.';
 }
 $('kind').onchange=$('depth').onchange=settings;settings();
 $('form').onsubmit=e=>{
