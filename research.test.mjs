@@ -268,3 +268,43 @@ test('same adjacent capture is one episode, different targets and games stay sep
  const w=summarizeWeaknesses([r,{...r,gameId:'b'}]);
  assert.equal(w.episodes,4);assert.equal(w.totalWeight,12);assert.equal(w.errors,6);
 });
+
+import {readFiles,batchRuns,nextIndex,reportsZip} from './research-batch.js';
+const inputFile=(name,rows)=>({name,text:async()=>JSON.stringify({
+  schema:'last-plan.collection.v1',parameters:single,sample:{target:'testa'},games:rows.map(parseGame)
+})});
+test('batch maintains file order, independent progress and target across a restart',async()=>{
+ const files=[inputFile('a.json',[row(1,0)]),inputFile('b.json',[row(1,0),row(2,24)])];
+ const sources=await readFiles(files);
+ const runs=batchRuns(sources,{limits:{d:10,t:120}});
+ const batch=structuredClone(runs[1]).batch;
+ assert.deepEqual(batch.map(x=>x.name),['a.json','b.json']);
+ assert.equal(nextIndex(batch,[0,0]),0);
+ assert.equal(nextIndex(batch,[1,1]),1);
+ assert.equal(nextIndex(batch,[1,2]),-1);
+ assert.equal(runs[0].target,'testa');assert.notEqual(runs[0].id,runs[1].id);
+ assert.equal(runs[1].pending[0].id,runs[0].pending.shift().id);
+ assert.equal(sources[0].collection.length,1);
+ assert.ok(runs.every(r=>r.frozen&&r.options.limits.d===10));
+ assert.equal((await readFiles(files.slice(0,1)))[0].batch,undefined);
+});
+test('batch reports invalid filename and blocks incomplete archives',async()=>{
+ await assert.rejects(readFiles([inputFile('ok.json',[row(1,0)]),{name:'bad.json',text:async()=>'{'}]),/bad.json/);
+ await assert.rejects(reportsZip([{name:'1.json',count:2}],async()=>({games:[1]})),/Не все/);
+});
+test('ZIP separates duplicate unicode filenames and removes directory separators',async()=>{
+ const item={name:'../шахматы.json',count:1};
+ const zip=await reportsZip([item,item],async(_,i)=>({games:[i]}));
+ const data=new DataView(await zip.arrayBuffer()),end=data.byteLength-22;
+ assert.equal(data.getUint32(end,true),0x06054b50);
+ assert.equal(data.getUint16(end+10,true),2);
+ let p=data.getUint32(end+16,true);
+ for(const prefix of ['001','002']){
+   assert.equal(data.getUint32(p,true),0x02014b50);
+   const length=data.getUint16(p+28,true);
+   const name=await zip.slice(p+46,p+46+length).text();
+   assert.equal(name,prefix+'-.._шахматы-report.json');
+   p+=46+length;
+ }
+ assert.equal(p,end);
+});

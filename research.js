@@ -2,9 +2,13 @@ import {replaceScore,replay,emptyAnalysis,appendScore,finishGame,summary,opponen
 import {deepTargets,readyBook,stopEngine,releaseEngine,evaluate} from './research-engine.js?v=4';
 import {openingCatalog} from './openings.js?v=3';
 import {GROUPS,CAUSES} from './weaknesses.js?v=4';
-import {sample,newStudy,collect,fromCollection,exportCollection,importCollection} from './research-sample.js?v=6';
+import {readFiles,batchRuns,nextIndex,reportsZip} from './research-batch.js?v=1';
+import {sample,newStudy,collect,fromCollection,exportCollection} from './research-sample.js?v=6';
 const $=id=>document.getElementById(id),status=s=>$('status').textContent=s;
 const result=req=>new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error);});
+let counts=[],preparing=false;
+const queued=()=>run?.batch&&!run.collection;
+const next=()=>queued()?nextIndex(run.batch,counts):-1;
 let db,run,games=[],busy=false,halt=false,controller,lock,last=0,budget;
 const active=()=>!halt;
 function check(){if(halt)throw Error('Пауза');}
@@ -17,20 +21,27 @@ function save(game){
   });
 }
 const goal=()=>run.available??run.options.count;
-const complete=()=>run.collection?'Выборка сохранена · '+run.collection.length+' из '+run.options.count+'. Выбери глубину и запусти анализ.':goal()<run.options.count?'Архив исчерпан. Найдено '+goal()+' из '+run.options.count+'. Игрок не менялся.':'Исследование завершено.';
+const complete=()=>run.batch?(run.collection?'Файлы готовы. Выбери глубину для всей очереди.':next()<0?'Все файлы разобраны. Отчёты можно скачать одним архивом.':'Очередь на паузе.'):run.collection?'Выборка сохранена · '+run.collection.length+' из '+run.options.count+'. Выбери глубину и запусти анализ.':goal()<run.options.count?'Архив исчерпан. Найдено '+goal()+' из '+run.options.count+'. Игрок не менялся.':'Исследование завершено.';
 function controls(){
   const raw=run?.collection;
+  $('zip').hidden=!queued()||next()>=0;
+  $('zip').disabled=busy;
+  $('analyze').textContent=raw&&run.batch?'Анализировать все файлы ('+run.batch.length+')':'Анализировать выборку';
   $('file').disabled=$('collect').disabled=$('history').disabled=$('start').disabled=busy;
   $('savedSettings').hidden=!raw;
   $('savedDepth').disabled=busy;
   $('analyze').disabled=busy||!raw?.length;
   $('download').textContent=raw?'Сохранить JSON':'Скачать отчёт';
   $('download').disabled=raw?!raw.length:!games.length;
-  $('toggle').disabled=busy?halt:!run||(raw||games).length>=goal();
+  $('toggle').disabled=busy?halt||preparing:!run||(queued()?next()<0:(raw||games).length>=goal());
   $('toggle').textContent=busy?'Пауза':$('toggle').disabled?'Готово':'Продолжить';
   if(raw&&!busy&&raw.length>=goal())$('toggle').textContent='Скачано';
 }
 function draw(){
+  const b=run.batch;
+  $('batch').textContent=b?(run.collection?'Выбрано файлов · '+b.length+' · партий '+b.reduce((n,x)=>n+x.count,0):
+    'Файл '+(1+b.findIndex(x=>x.id===run.id))+' из '+b.length+' · готово '+b.filter((x,i)=>counts[i]===x.count).length)+' · '+run.fileName:'';
+  if(run.collection&&b)$('batch').textContent+=' · '+b.map(x=>x.name).join(' · ');
   if(run.collection){
     const n=run.collection.length;
     $('panel').hidden=false;
@@ -153,16 +164,39 @@ function draw(){
   controls();
 }
 function option(r){
-  return new Option(new Date(r.started).toLocaleString('ru',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+' · '+(r.collection?'Выборка ('+r.collection.length+')':'Анализ')+' · '+(r.target?r.target+' · ':'')+r.options.label,r.id);
+  return new Option(new Date(r.started).toLocaleString('ru',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+' · '+(r.collection?'Выборка ('+r.collection.length+')':'Анализ')+' · '+(r.target?r.target+' · ':'')+r.options.label+(r.fileName?' · '+r.fileName:''),r.id);
+}
+async function loadStudy(id){
+  const tx=db.transaction(['runs','games']);
+  const [r,rows]=await Promise.all([result(tx.objectStore('runs').get(id)),result(tx.objectStore('games').index('study').getAll(id))]);
+  if(!r)throw Error('Запись не найдена.');
+  const list=rows.map(row=>row.data);
+  if(r.target)list.sort((a,b)=>b.date-a.date);
+  return [r,list];
+}
+async function install(rows){
+  await new Promise((ok,no)=>{
+    const tx=db.transaction('runs','readwrite');
+    tx.oncomplete=ok;tx.onabort=()=>no(tx.error||Error('Не удалось сохранить файлы.'));
+    for(const r of rows)tx.objectStore('runs').add(r);
+  });
+  for(const r of [...rows].reverse())$('history').prepend(option(r));
+  run=rows[0];games=[];counts=rows.map(()=>0);$('history').value=run.id;
+  draw();status(complete());window.scrollTo(0,0);
 }
 async function select(){
-  busy=true;controls();
+  preparing=busy=true;controls();
   try{
-    const id=$('history').value,tx=db.transaction(['runs','games']);
-    const [r,rows]=await Promise.all([result(tx.objectStore('runs').get(id)),result(tx.objectStore('games').index('study').getAll(id))]);
-    run=r;games=rows.map(row=>row.data);if(run.target)games.sort((a,b)=>b.date-a.date);draw();
-    status((run.collection||games).length===goal()?complete():'Пауза. Можно продолжить с сохранённого места.');
-  }finally{busy=false;controls();}
+    const [r,list]=await loadStudy($('history').value);
+    const index=db.transaction('games').objectStore('games').index('study');
+    counts=await Promise.all((r.batch||[]).map(x=>result(index.count(x.id))));
+    run=r;games=list;draw();
+    status(run.batch||(run.collection||games).length===goal()?complete():'Пауза. Можно продолжить с сохранённого места.');
+  }finally{preparing=busy=false;controls();}
+}
+async function switchFile(i){
+  const [r,list]=await loadStudy(run.batch[i].id);
+  run=r;games=list;$('history').value=r.id;draw();
 }
 async function request(path,label){
   check();
@@ -185,7 +219,7 @@ async function request(path,label){
   }finally{clearTimeout(timer);controller=null;}
 }
 function pause(){
-  if(!busy||!run)return;
+  if(!busy||preparing||!run)return;
   halt=true;controller?.abort();stopEngine();controls();status('Сохраняю…');
 }
 async function start(fresh){
@@ -206,7 +240,9 @@ async function start(fresh){
     }
     const [catalog]=await Promise.all([openingCatalog(),readyBook()]);
     if(!catalog)throw Error('Не загрузился справочник дебютов.');
-    while(games.length<goal()){
+    while(queued()?next()>=0:games.length<goal()){
+      check();
+      if(queued()&&run.id!==run.batch[next()].id)await switchFile(next());
       check();
       if(!run.work){
         if(!run.pending.length){
@@ -243,7 +279,9 @@ async function start(fresh){
       if(!game)throw Error('Разбор не завершён.');
       const work=run.work;run.work=null;
       try{await save(game);}catch(e){run.work=work;throw e;}
-      games.push(game);draw();
+      games.push(game);
+      if(queued())counts[run.batch.findIndex(x=>x.id===run.id)]=games.length;
+      draw();
     }
     message=complete();
   }catch(e){message=halt?'Пауза. Можно продолжить.':e.message;}
@@ -283,23 +321,46 @@ $('form').onsubmit=e=>{
 $('toggle').onclick=()=>busy?pause():start();
 $('history').onchange=select;
 $('savedDepth').replaceChildren(...Array.from($('depth').options,x=>x.cloneNode(true)));
-$('analyze').onclick=()=>start(fromCollection(run,depthOptions($('savedDepth').value)));
-$('file').onchange=async e=>{
-  const file=e.target.files[0];if(!file||busy)return;
-  busy=true;controls();$('error').textContent='';
-  const old=run;
-  try{
-    if(file.size>100*1024*1024)throw Error('Файл больше 100 МБ.');
-    run=importCollection(JSON.parse(await file.text()));
-    await save();games=[];$('history').prepend(option(run));$('history').value=run.id;
-    draw();status(complete());window.scrollTo(0,0);
-  }catch(err){run=old;$('error').textContent='Не удалось открыть выборку. '+err.message;}
-  finally{e.target.value='';busy=false;controls();}
+async function prepareBatch(task){
+  if(busy)return;
+  preparing=busy=true;controls();$('error').textContent='';
+  try{await task();return true;}
+  catch(err){$('error').textContent=err.message;status(err.message);return false;}
+  finally{preparing=busy=false;controls();}
+}
+$('analyze').onclick=async()=>{
+  const depth=depthOptions($('savedDepth').value);
+  if(!run.batch)return start(fromCollection(run,depth));
+  if(await prepareBatch(async()=>{
+    const store=db.transaction('runs').objectStore('runs');
+    const sources=await Promise.all(run.batch.map(x=>result(store.get(x.id))));
+    await install(batchRuns(sources,depth));
+  }))start();
 };
+$('file').onchange=async e=>{
+  const files=Array.from(e.target.files);if(!files.length||busy)return;
+  await prepareBatch(async()=>{
+    const rows=await readFiles(files,(name,i,total)=>{
+      $('error').textContent='Проверяю '+i+' / '+total+' · '+name;
+    });
+    await install(rows);$('error').textContent='';
+  });
+  e.target.value='';
+};
+$('zip').onclick=()=>prepareBatch(async()=>{
+  const blob=await reportsZip(run.batch,async(item,i)=>{
+    status('Собираю архив · '+(i+1)+' / '+run.batch.length);
+    const [r,list]=await loadStudy(item.id);return exportStudy(r,list);
+  });
+  saveBlob(blob,'last-plan-reports-'+run.started+'.zip');status(complete());
+});
 $('download').onclick=download;
 function download(){
-  const url=URL.createObjectURL(new Blob([JSON.stringify(run.collection?exportCollection(run):exportStudy(run,games))],{type:'application/json'}));
-  const a=document.createElement('a');a.href=url;a.download=(run.collection?'last-plan-games-':'last-plan-')+run.started+'-'+(run.collection||games).length+'.json';
+  saveBlob(new Blob([JSON.stringify(run.collection?exportCollection(run):exportStudy(run,games))],{type:'application/json'}),
+    (run.collection?'last-plan-games-':'last-plan-')+run.started+'-'+(run.collection||games).length+'.json');
+}
+function saveBlob(blob,name){
+  const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download=name;
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
 };
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();});
