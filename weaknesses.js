@@ -4,16 +4,16 @@
 // may be used as history, never as continuations of hypothetical moves.
 import {Chess} from './vendor/chess.js';
 import {detectNeutral} from './neutral.js?v=5';
-import {see} from './style-v4.js?v=4';
+import {see,VAL} from './style-v4.js?v=4';
 import {openingLine,phaseOf} from './openings.js?v=3';
 
-import {researchCause} from './research-tactics.js?v=2';
-export const WEAKNESS_VERSION=4;
+import {researchCause,variation} from './research-tactics.js?v=2';
+export const WEAKNESS_VERSION=5;
 export const GROUPS={
   awareness:'Тактическая внимательность',tactics:'Реализация тактики',
   opening:'Дебют и развитие',king:'Безопасность короля',pawns:'Пешечная структура',
   activity:'Активность фигур',material:'Материал и размены',ending:'Эндшпиль',
-  unknown:'Причина не установлена'
+  theory:'Дебютный репертуар',unknown:'Причина не установлена'
 };
 // The new 28.15–17 codes are local to this report, not neutral comment IDs.
 export const CAUSES={
@@ -35,6 +35,8 @@ export const CAUSES={
   outpost:['activity','Допущенный форпост коня','14.3'],
   trade:['material','Невыгодный выбор размена','28.11'],
   greedy:['material','Взятие с пропуском мата','28.9'],
+  gambit:['theory','Теоретический гамбит','28.40'],
+  bookOffer:['theory','Предложение материала в теории','28.41'],
   giveaway:['material','Убыточная отдача материала','28.17'],
   opposition:['ending','Потеря оппозиции','19.11'],stalemate:['ending','Пат в выигранной позиции'],
   endError:['ending','Другая ошибка в эндшпиле','28.14'],
@@ -184,10 +186,29 @@ export function assessPosition({fen,played,best,reply,cp,after,lines,ply=0,previ
   const gain=answer?.captured?see(chosen.fen(),answer.lan):0;
   const gave=see(fen,played);
   const won=move.captured?gave:0;
-  if(answer?.captured&&answer.captured!=='p'&&gain>=3&&preventable.has(answer.to)&&answer.to!==move.to)return result('ignoredThreat','reply');
+  // Compare the entire local exchange, not just the value of the recapture.
+  const recapture=answer?.captured&&(answer.to===move.to||
+    answer.flags.includes('e')&&answer.to[0]+answer.from[1]===move.to);
+  const localLoss=recapture&&gain>0&&gave!==null&&gave<0;
+  let compensated=false;
+  if(localLoss){
+    // openingLine carries the last match forward. Only this exact ply is evidence.
+    if(phase==='open'&&opening?.ply===ply+1){
+      const gambit=/gambit/i.test(opening.name)&&move.piece==='p';
+      return attributed({cause:gambit?'gambit':'bookOffer',source:'played',
+        facts:{name:opening.name,net:gave,reply:answer.lan}});
+    }
+    const pv=variation(chosen.fen(),replyLine,answer.lan);
+    const taken=(VAL[move.captured]||0)+(move.promotion?VAL[move.promotion]-1:0);
+    compensated=!!(pv?.settled&&pv.balance<=taken)||
+      (same&&value>=-100&&cp-value<=50);
+    if(compensated)base.materialContext={net:gave,compensated:true};
+  }
+  if(recapture&&move.captured&&gave===0)base.materialContext={net:0,equalExchange:true};
+  if(answer?.captured&&answer.captured!=='p'&&gain>=3&&preventable.has(answer.to)&&!recapture)return result('ignoredThreat','reply');
   if(answer?.captured&&answer.captured!=='p'&&gain>=3&&
-     (answer.to===move.to||own.has('28.1'))&&!(won>0))
-    return result(move.captured&&answer.to===move.to?'giveaway':'hanging','reply');
+     (recapture?localLoss&&!compensated:own.has('28.1')&&!(won>0)))
+    return result(move.captured&&recapture?'giveaway':'hanging','reply');
   if(bestGain>=3&&won!==null&&won<bestGain&&best!==played)return result('missedMaterial','best');
   if(counter&&answer&&(counter!=='fork'||see(chosen.fen(),answer.lan)>=0)&&!sameThreat(optimal,answer.lan,counter,ply,chosen.fen()))return result(counter,'reply');
   if(bestGain>0&&won!==null&&won<bestGain&&best!==played)return result('missedMaterial','best');
@@ -203,7 +224,7 @@ export function assessPosition({fen,played,best,reply,cp,after,lines,ply=0,previ
   }
   if(answer&&has(enemy,'14.12','14.13','15.6')&&answer.piece==='r')return result('invasion','reply');
   if(answer&&enemy.has('14.3'))return result('outpost','reply');
-  if(answer&&answer.to===move.to&&gain>0&&gave!==null&&gave<0)return result('giveaway','reply');
+  if(localLoss&&!compensated)return result('giveaway','reply');
   const extra=explain();
   return extra?attributed(extra):result('unknown','context');
 }
@@ -276,7 +297,7 @@ export function summarizeWeaknesses(results){
   report.unresolvedByPhase=Object.fromEntries(['open','mid','end'].map(k=>[k,{errors:0,weight:0,unresolved:0,unresolvedWeight:0}]));
   report.episodes=0;report.recurring=[];
   for(const r of results){
-    if(!r||![1,2,3,WEAKNESS_VERSION].includes(r.version)){report.skipped++;continue;}
+    if(!r||![1,2,3,4,WEAKNESS_VERSION].includes(r.version)){report.skipped++;continue;}
     if(r.version<WEAKNESS_VERSION)report.legacyGames++;
     report.analyzedGames++;report.decisions+=r.decisions;
     for(const [k,n] of Object.entries(r.counts)){

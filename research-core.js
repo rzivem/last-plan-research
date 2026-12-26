@@ -1,6 +1,6 @@
-import {recurrence} from './recurrence.js?v=1';
+import {recurrence} from './recurrence.js?v=2';
 import {Chess} from './vendor/chess.js';
-import {scanWeaknesses,summarizeWeaknesses,GROUPS,CAUSES} from './weaknesses.js?v=5';
+import {scanWeaknesses,summarizeWeaknesses,GROUPS,CAUSES} from './weaknesses.js?v=6';
 import {neutralReview} from './neutral.js?v=5';
 import {phaseOf,openingLine} from './openings.js?v=3';
 import {prepare,playerTraits} from './style-v4.js?v=4';
@@ -42,16 +42,19 @@ export function parseGame(raw){
   return {id:gameKey(raw),url:raw.url,players,date:raw.end_time*1000,clock:raw.time_control,mode:raw.time_class,
     resultRaw:h.Result,termination:h.Termination||'',moves:hist.map(m=>m.lan),san:hist.map(m=>m.san)};
 }
-export function pickGames(games,o,seen,counts,limit){
+export function pickGames(games,o,seen,counts,limit,remaining=null){
   const picked=[],taken=new Set(seen),n={...counts};
   for(const raw of mix(games)){
     if(picked.length>=limit)break;
     if(!eligible(raw,o)||taken.has(gameKey(raw)))continue;
+    const band=ratingBand(raw.white.rating)[0];
+    if(remaining&&(!(remaining.get(band)>0)||ratingBand(raw.black.rating)[0]!==band))continue;
     const users=[raw.white,raw.black].map(x=>x.username.toLowerCase());
     if(users.some(u=>(Object.hasOwn(n,u)?n[u]:0)>=o.cap))continue;
     let g;try{g=parseGame(raw);}catch{continue;}
     if(!g)continue;
     for(const u of users)Object.defineProperty(n,u,{value:(Object.hasOwn(n,u)?n[u]:0)+1,enumerable:true,configurable:true});
+    if(remaining)remaining.set(band,remaining.get(band)-1);
     taken.add(g.id);picked.push(g);
   }
   return picked;
@@ -120,10 +123,8 @@ export function summary(games,target=null){
     recurrence:target?recurrence(observations,repeated,ratingBand,totals.weaknesses.recurring):null};
 }
 export function ratingBand(rating){
-  if(rating<400)return [0,399];
-  if(rating>=2500)return [2500,null];
-  const lo=400+Math.floor((rating-400)/300)*300;
-  return [lo,lo+299];
+  const lo=Math.floor(rating/100)*100;
+  return [lo,lo+99];
 }
 export function opponentSummary(games,target){
   if(!target)return null;
@@ -142,10 +143,10 @@ export function opponentSummary(games,target){
   return {method:'opponents-of-target',...aggregate(observations),cohorts};
 }
 export function exportStudy(run,games){
-  return {schema:'last-plan.research.v6',createdAt:run.started,exportedAt:Date.now(),parameters:run.options,
+  return {schema:'last-plan.research.v7',createdAt:run.started,exportedAt:Date.now(),parameters:run.options,
     sample:{frozen:!!run.frozen,sourceId:run.sourceId||null,target:run.target||null,method:run.frozen?"Fixed saved sample. No new search.":run.options.single?'Single account, target rating only. Latest qualifying games first, minimum elapsed time between game ends. Random search favors active accounts.':'Random public player lists or supplied seeds, shuffled recent monthly archives and opponents; both ratings inclusive; unique rated standard games, min 2 plies. Not a uniform Chess.com sample.',
     archives:run.archives,lists:run.lists,accountsChecked:run.checked.length,requests:run.requests,completed:games.length,requested:run.options.count},
-    conventions:{recurrence:'Primary causes in distinct games. Early/late by date. Peer comparison limited to same rating band opponents in matched games. gameShare95 is a descriptive Wilson interval across games. Rates use measured opportunities only.',pv:'Best Stockfish line per position in UCI, up to 7 plies. Before and after lines are independent. Null for older or terminal positions.',detector:'Weaknesses v4. Original scores unchanged. v1 endError counts as unresolved. Episodes are supplementary.',engine:'Stockfish 19 lite single, MultiPV 5, depth and time limits per position',refined:'Positions rechecked with deep limits, zero based; depth records achieved depth',whiteCp:'white POV',mpv:'side to move, first move and score',ply:'zero-based',events:'neutral detector IDs per ply',weaknesses:run.target?'Summary only for target. Repeated primary causes in distinct games. Raw games include both sides. Opponents is a separate convenience sample, grouped by own rating at game time and exact control.':'Both colors. One loss per decision, allocated fractions. Conditional rates use measured opportunities. Game count in weakness summary counts player-games.',style:'Individual game, no Maia. Sparse axes may be null.',groups:GROUPS,causes:CAUSES},
+    conventions:{recurrence:'Primary causes in distinct games. Early/late by date. Peer comparison limited to same rating band opponents in matched games. gameShare95 is a descriptive Wilson interval across games. Rates use measured opportunities only.',pv:'Best Stockfish line per position in UCI, up to 7 plies. Before and after lines are independent. Null for older or terminal positions.',detector:'Weaknesses v5. Original scores unchanged. v1 endError counts as unresolved. Episodes are supplementary.',engine:'Stockfish 19 lite single, MultiPV 5, depth and time limits per position',refined:'Positions rechecked with deep limits, zero based; depth records achieved depth',whiteCp:'white POV',mpv:'side to move, first move and score',ply:'zero-based',events:'neutral detector IDs per ply',weaknesses:run.target?'Summary only for target. Repeated primary causes in distinct games. Raw games include both sides. Opponents is a separate convenience sample, grouped by own rating at game time and exact control.':'Both colors. One loss per decision, allocated fractions. Conditional rates use measured opportunities. Game count in weakness summary counts player-games.',style:'Individual game, no Maia. Sparse axes may be null.',groups:GROUPS,causes:CAUSES},
     summary:summary(games,run.target),opponents:opponentSummary(games,run.target),games};
 }
 
@@ -161,7 +162,7 @@ export function replaceScore(a,r,i){
 export function repeats(rows){
   const result=[];
   for(const cause of Object.keys(CAUSES)){
-    if(cause==='unknown')continue;
+    if(cause==='unknown'||CAUSES[cause][0]==='theory')continue;
     const hits=rows.map(r=>({id:r.gameId,plies:r.errors.filter(e=>e.cause===cause).map(e=>e.ply)})).filter(g=>g.plies.length);
     if(hits.length>=2)result.push({cause,label:CAUSES[cause][1],games:hits.length,total:rows.length,hits});
   }

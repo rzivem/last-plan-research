@@ -107,9 +107,9 @@ test('opponents are separated by their own ratings and exact clock, across both 
  assert.equal(o.players,2);assert.equal(o.results.l,4);
  assert.equal(o.weaknesses.analyzedGames,4);assert.equal(o.accuracy,75);
  assert.deepEqual(o.motifs,{'black-event':2,'white-event':2});
- assert.deepEqual(o.cohorts.map(c=>[c.lo,c.clock,c.games,c.players]),[[400,'600',1,1],[700,'600',2,1],[700,'900+10',1,1]]);
+ assert.deepEqual(o.cohorts.map(c=>[c.lo,c.clock,c.games,c.players]),[[600,'600',1,1],[700,'600',2,1],[700,'900+10',1,1]]);
  assert.deepEqual(o.cohorts[1].gameIds,['b','c']);assert.equal(o.cohorts[1].accuracy,60);
- assert.deepEqual([ratingBand(399),ratingBand(400),ratingBand(2499),ratingBand(2500)],[[0,399],[400,699],[2200,2499],[2500,null]]);
+ assert.deepEqual([ratingBand(399),ratingBand(400),ratingBand(2499),ratingBand(2500)],[[300,399],[400,499],[2400,2499],[2500,2599]]);
  assert.equal(opponentSummary(games,null),null);
  assert.equal(exportStudy({...newStudy(single),target:'testa'},games).opponents.cohorts.length,3);
  assert.throws(()=>opponentSummary(games,'absent'));
@@ -327,4 +327,52 @@ test('en passant can remove an actual pawn defender on its original square',()=>
   const events=detectNeutral(fen,move,{next,follow});
   assert.ok(events.some(e=>e.id==='2.15'));
  }
+});
+
+import {bandCounts,splitBands} from './research-sample.js';
+const series={...o,lo:600,hi:1299,count:7,perBand:1,single:false,names:['testa'],clockLabel:'10+0'};
+function fixtureBand(lo,id=lo){
+ return {...raw,url:raw.url+id,white:{username:'white'+id,rating:lo},black:{username:'black'+id,rating:lo+99}};
+}
+test('seven hundreds, boundary ratings, duplicates, restart, independent JSON and analysis',async()=>{
+ const run={...newStudy(series),collection:[]};
+ const rows=Array.from({length:7},(_,i)=>fixtureBand(600+i*100));
+ const cross={...fixtureBand(600,2),black:{username:'outside',rating:700}};
+ const request=async p=>p.endsWith('archives')?{archives:['x/2026/01']}:
+    {games:[cross,...rows,...rows,fixtureBand(600,77),fixtureBand(1300),fixtureBand(500)]};
+ await assert.rejects(collect(run,request,async()=>{},()=>{if(run.pending.length)throw Error('interrupt')}),/interrupt/);
+ const copy=structuredClone(run);
+ await collect(copy,()=>assert.fail('must reuse pending'),async()=>{},()=>{});
+ assert.equal(copy.collection.length,7);
+ assert.deepEqual([...bandCounts(series,copy.collection).values()],Array(7).fill(0));
+ const groups=splitBands(copy);
+ assert.deepEqual(groups.map(r=>r.options.lo),[600,700,800,900,1000,1100,1200]);
+ for(const r of groups){
+   assert.equal(r.collection.length,1);assert.equal(r.options.perBand,undefined);
+   assert.equal(importCollection(exportCollection(r)).collection[0].id,r.collection[0].id);
+ }
+ assert.equal(batchRuns(groups,{smart:true})[0].batch.length,7);
+});
+test('player limit also applies across hundreds and partial collections',()=>{
+ const g=parseGame(fixtureBand(600)),next=fixtureBand(700);
+ next.white.username=g.players[1].name;
+ const left=bandCounts(series,[g]);
+ assert.equal(pickGames([next],series,new Set(),{[next.white.username]:1},1,left).length,0);
+ assert.equal(splitBands({options:series,collection:[g]}).length,1);
+});
+test('equal bishop for knight exchange is not a material giveaway',()=>{
+ const r=decision('e4 e5 Nf3 Nc6 Bb5 Be7','b5c6','e1g1','d7c6',42,0);
+ assert.equal(r.materialContext.equalExchange,true);
+ assert.ok(!['giveaway','hanging'].includes(r.cause));
+});
+test('theory only applies to an exact catalog ply and never hides a later blunder',()=>{
+ const c=new Chess();c.move('e4');c.move('e5');
+ const args={fen:c.fen(),ply:2,played:'f2f4',best:'g1f3',reply:'e5f4',cp:50,after:-55,lines:[['g1f3',50]]};
+ const r=assessPosition({...args,opening:{name:"King's Gambit",ply:3}});
+ assert.equal(r.cause,'gambit');
+ assert.equal(assessPosition({...args,opening:{name:"King's Gambit",ply:2}}).cause,'giveaway');
+ assert.deepEqual(repeats(['a','b'].map(gameId=>({gameId,errors:[r]}))),[]);
+ const withCompensation=assessPosition({...args,lines:[['g1f3',50],['f2f4',10]]});
+ assert.equal(withCompensation.materialContext.compensated,true);
+ assert.notEqual(withCompensation.cause,'giveaway');
 });

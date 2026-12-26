@@ -1,5 +1,5 @@
 import {Chess} from './vendor/chess.js';
-import {mix,userList,sources,pickGames,eligible,parseGame,gameKey} from './research-core.js?v=7';
+import {ratingBand,mix,userList,sources,pickGames,eligible,parseGame,gameKey} from './research-core.js?v=8';
 
 export function newStudy(options){
   return {id:crypto.randomUUID(),started:Date.now(),options,checked:[],requests:0,archives:0,lists:[],
@@ -12,6 +12,7 @@ export async function sample(run,games,request,save){
     seen.add(g.id);
     for(const p of g.players)counts[p.name]=(counts[p.name]||0)+1;
   }
+  const remaining=o.perBand?bandCounts(o,games):null;
   const unused=u=>!run.checked.includes(u)&&(counts[u]||0)<o.cap;
   while(!run.pending.length){
     if(!run.player){
@@ -46,7 +47,7 @@ export async function sample(run,games,request,save){
       for(const g of rows){
         if(!g.rated||g.rules!=='chess')continue;
         for(const u of [g.white,g.black]){
-          if(!u||u.rating<o.lo||u.rating>o.hi)continue;
+          if(!u||u.rating<o.lo||u.rating>o.hi||remaining&&!remaining.get(ratingBand(u.rating)[0]))continue;
           const name=u.username?.toLowerCase();
           if(name&&/^[a-z0-9_-]{2,50}$/.test(name)&&unused(name))
             (eligible(g,o)?exact:close).push(name);
@@ -54,7 +55,7 @@ export async function sample(run,games,request,save){
       }
       run.queue=[...new Set([...mix(exact),...run.queue,...mix(close)])].slice(0,80);
     }
-    run.pending=pickGames(rows,o,seen,counts,o.count-games.length);
+    run.pending=pickGames(rows,o,seen,counts,o.count-games.length,remaining);
     if(!p.months.length||(!manual&&!run.pending.length&&run.queue.length))run.player=null;
     await save();
   }
@@ -143,7 +144,7 @@ export function exportCollection(run){
 }
 export function importCollection(data){
   const fail=()=>{throw Error('Проверь формат выборки, состав партий и ходы.');};
-  if(!/^last-plan\.(collection\.v1|research\.v[2-6])$/.test(data?.schema)||
+  if(!/^last-plan\.(collection\.v1|research\.v[2-7])$/.test(data?.schema)||
      !Array.isArray(data.games)||!data.games.length||data.games.length>500)fail();
   const {lo,hi,mode,clock='',single,hours=0,label}=data.parameters||{};
   const target=data.sample?.target||null;
@@ -173,4 +174,28 @@ export function importCollection(data){
   });
   const options={lo,hi,mode,clock,single,hours,label:String(label||mode).slice(0,120),names:[],count:collection.length};
   return {...newStudy(options),target,collection,imported:true};
+}
+
+export function bandCounts(o,games){
+  const remaining=new Map();
+  for(let lo=o.lo;lo<=o.hi;lo+=100)remaining.set(lo,o.perBand);
+  for(const g of games){
+    const lo=ratingBand(g.players[0].rating)[0];
+    if(!remaining.get(lo)||ratingBand(g.players[1].rating)[0]!==lo)throw Error('Нарушен состав рейтинговой группы.');
+    remaining.set(lo,remaining.get(lo)-1);
+  }
+  return remaining;
+}
+export function splitBands(run){
+  const {perBand,...options}=run.options;
+  const rows=[];
+  for(const [lo,left] of bandCounts(run.options,run.collection)){
+    if(left===perBand)continue;
+    const hi=lo+99,count=perBand-left;
+    const label=lo+'–'+hi+' · '+options.clockLabel;
+    rows.push({id:run.id,started:run.started,fileName:'rating-'+lo+'-'+hi+'.json',
+      options:{...options,lo,hi,label,count},archives:run.archives,lists:run.lists,checked:run.checked,requests:run.requests,
+      collection:run.collection.filter(g=>ratingBand(g.players[0].rating)[0]===lo)});
+  }
+  return rows;
 }

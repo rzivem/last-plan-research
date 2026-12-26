@@ -23,7 +23,7 @@ function stats(rows,cause){
 function patterns(rows){
   const map=new Map();
   for(const {g,row} of rows)for(const e of row.errors){
-    if(['unknown','endError'].includes(e.cause))continue;
+    if(e.group==='theory'||['unknown','endError'].includes(e.cause))continue;
     const i=e.ply;
     function add(kind,key,moves){
       const id=JSON.stringify([kind,row.color,e.cause,key]);

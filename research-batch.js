@@ -1,4 +1,4 @@
-import {importCollection,fromCollection} from './research-sample.js?v=7';
+import {importCollection,fromCollection} from './research-sample.js?v=8';
 
 export async function readFiles(files,progress=()=>{}){
   const sources=[];
@@ -47,7 +47,7 @@ function header(...fields){
   }
   return a;
 }
-export async function reportsZip(batch,getReport){
+export async function reportsZip(batch,getReport,suffix='report'){
   const parts=[],directory=[],encoder=new TextEncoder();
   let offset=0,size=0;
   if(batch.length>=65535)throw Error('Слишком много отчётов для ZIP.');
@@ -55,7 +55,7 @@ export async function reportsZip(batch,getReport){
     const data=await getReport(item,i);
     if(data.games.length!==item.count)throw Error('Не все партии разобраны.');
     const stem=Array.from(item.name.replace(/\.json$/i,'').replace(/[^\p{L}\p{N}_. -]/gu,'_')).slice(0,100).join('');
-    const name=encoder.encode(String(i+1).padStart(3,'0')+'-'+stem+'-report.json');
+    const name=encoder.encode(String(i+1).padStart(3,'0')+'-'+stem+'-'+suffix+'.json');
     const bytes=encoder.encode(JSON.stringify(data));
     let payload=bytes,method=0;
     try{
