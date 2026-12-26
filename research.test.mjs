@@ -214,3 +214,57 @@ test('passed pawn on b2 is allowed and then missed by opposite sides',()=>{
  assert.equal(s.cause,'missedAdvance');
  assert.equal(s.detail.advance,r.detail.advance);
 });
+
+import {collect,fromCollection,exportCollection,importCollection} from './research-sample.js';
+test('collect without an engine, recover pending batch after pause, import and replay twice',async()=>{
+ const run={...newStudy({...single,names:['testa']}),collection:[]};
+ const request=async p=>p.endsWith('archives')?{archives:['x/2026/01']}:{games:[row(1,48),row(2,0,true)]};
+ await assert.rejects(collect(run,request,async()=>{},()=>{if(run.pending.length)throw Error('pause')}),/pause/);
+ const saved=structuredClone(run);
+ await collect(saved,()=>assert.fail('no network'),async()=>{},()=>{});
+ assert.equal(saved.collection.length,2);
+ assert.equal(saved.available,2);
+ const data=JSON.parse(JSON.stringify(exportCollection(saved)));
+ const imported=importCollection(data);
+ for(const depth of [10,14]){
+   const copy=fromCollection(imported,{limits:{d:depth,t:500}});
+   assert.equal(copy.options.limits.d,depth);assert.equal(copy.options.count,2);
+   assert.equal(copy.target,'testa');assert.ok(copy.frozen);
+   assert.deepEqual(copy.pending,saved.collection);
+   copy.pending.shift();assert.equal(imported.collection.length,2);
+ }
+ const report={...data,schema:'last-plan.research.v5'};
+ report.games[0].analysis={old:true};
+ assert.equal(importCollection(report).collection[0].analysis,undefined);
+ assert.throws(()=>importCollection({...data,games:[data.games[0],data.games[0]]}));
+ assert.throws(()=>importCollection({...data,sample:{target:'stranger'}}));
+ data.games[0].moves[0]='a1a8';assert.throws(()=>importCollection(data));
+});
+test('mixed collection shares player caps across requests',async()=>{
+ const run={...newStudy({...o,count:2,names:['testa','other'],single:false}),collection:[]};
+ const second={...raw,url:raw.url+'2',white:{...raw.white,username:'other'},black:{...raw.black,username:'next'}};
+ await collect(run,async p=>p.endsWith('archives')?{archives:['x/2026/01']}:
+   {games:p.includes('testa')?[raw]:[second]},async()=>{},()=>{});
+ assert.equal(importCollection(exportCollection(run)).collection.length,2);
+});
+import {recurrence} from './recurrence.js';
+test('periods use game dates, exact positions and tactical sequences differ, matched peers only',()=>{
+ const obs=[4,2,1,3].map(date=>{
+   const e={position:'pos'+date%2,cause:'fork',weight:2,ply:4,played:'h5f3',reply:'c6d4',measured:true};
+   const row={version:4,color:'white',counts:{fork:2},errors:[e]};
+   return [{date,id:String(date),moves:['e2e4','e7e5','f1b5','g7g6','h5f3','c6d4'],san:['e4','e5','Bb5','g6','Qf3','Nd4'],
+     players:[{rating:900},{rating:date===1?950:1100}],sides:[{weaknesses:row},{weaknesses:{...row,errors:[]}}]},0];
+ });
+ const r=recurrence(obs,[{cause:'fork',label:'fork'}],ratingBand);
+ assert.deepEqual(r.early,{games:2,from:1,to:2});assert.equal(r.peerGames,1);
+ assert.equal(r.causes[0].support,'repeatedBoth');assert.equal(r.causes[0].differencePP,50);
+ assert.deepEqual(r.patterns.map(p=>p.hits.length),[4,2,2]);
+ assert.equal(r.patterns[0].moves,'Bb5 … Qf3 Nd4');
+});
+test('same adjacent capture is one episode, different targets and games stay separate',()=>{
+ const make=(ply,action)=>({ply,action,cause:'missedMaterial',source:'best',phase:'mid',weight:2,loss:12,
+   allocations:[{cause:'missedMaterial',group:'tactics',fraction:1}]});
+ const r={version:4,gameId:'a',counts:{},decisions:3,errors:[make(2,'b3f7/b/p'),make(4,'b3f7/b/p'),make(6,'b3d5/b/p')]};
+ const w=summarizeWeaknesses([r,{...r,gameId:'b'}]);
+ assert.equal(w.episodes,4);assert.equal(w.totalWeight,12);assert.equal(w.errors,6);
+});

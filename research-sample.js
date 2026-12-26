@@ -1,4 +1,5 @@
-import {mix,userList,sources,pickGames,eligible,parseGame,gameKey} from './research-core.js?v=5';
+import {Chess} from './vendor/chess.js';
+import {mix,userList,sources,pickGames,eligible,parseGame,gameKey} from './research-core.js?v=6';
 
 export function newStudy(options){
   return {id:crypto.randomUUID(),started:Date.now(),options,checked:[],requests:0,archives:0,lists:[],
@@ -117,4 +118,59 @@ async function singleSample(run,request,save){
     }
     await save();
   }
+}
+
+// Collection runs contain only replayable games. A frozen analysis gets
+// a separate checkpoint and must never fall back to random sampling.
+export async function collect(run,request,save,check){
+  while(run.collection.length<(run.available??run.options.count)){
+    check();
+    if(!run.pending.length)await sample(run,run.collection,request,save);
+    check();
+    run.collection.push(...run.pending.splice(0));
+    await save();
+  }
+}
+export function fromCollection(run,depth){
+  if(!run.collection?.length)throw Error('Нет партий для анализа.');
+  const options={...run.options,smart:false,deep:null,threshold:null,...depth,count:run.collection.length};
+  return {...newStudy(options),target:run.target,sourceId:run.id,frozen:true,
+    pending:run.collection.slice(),archives:run.archives,lists:run.lists,checked:run.checked,requests:run.requests};
+}
+export function exportCollection(run){
+  return {schema:'last-plan.collection.v1',parameters:run.options,sample:{target:run.target||null},
+    createdAt:run.started,games:run.collection};
+}
+export function importCollection(data){
+  const fail=()=>{throw Error('Проверь формат выборки, состав партий и ходы.');};
+  if(!/^last-plan\.(collection\.v1|research\.v[2-6])$/.test(data?.schema)||
+     !Array.isArray(data.games)||!data.games.length||data.games.length>500)fail();
+  const {lo,hi,mode,clock='',single,hours=0,label}=data.parameters||{};
+  const target=data.sample?.target||null;
+  if(!Number.isInteger(lo)||!Number.isInteger(hi)||lo>hi||!['rapid','blitz','bullet'].includes(mode)||
+    typeof clock!=='string'||typeof single!=='boolean'||single!==!!target||!Number.isFinite(hours))fail();
+  const ids=new Set();
+  const collection=data.games.map(g=>{
+    if(typeof g.id!=='string'||!g.id||ids.has(g.id)||!Number.isFinite(g.date)||g.mode!==mode||
+       !/^\d+(\+\d+)?$/.test(String(g.clock))||clock&&String(g.clock).replace(/\+0$/,'')!==clock||
+       !Array.isArray(g.players)||g.players.length!==2||!Array.isArray(g.moves)||g.moves.length<2||g.moves.length>2000||
+       !['1-0','0-1','1/2-1/2'].includes(g.resultRaw))fail();
+    ids.add(g.id);
+    const players=g.players.map(({name,rating,result})=>{
+      if(typeof name!=='string'||!/^[-a-z0-9_]{2,50}$/i.test(name)||!Number.isFinite(rating)||
+        ((!target||name===target)&&(rating<lo||rating>hi)))fail();
+      return {name,rating,result:typeof result==='string'?result:undefined};
+    });
+    if(players[0].name===players[1].name||target&&!players.some(p=>p.name===target))fail();
+    const board=new Chess(),san=g.moves.map(u=>{
+      if(typeof u!=='string'||!/^([a-h][1-8]){2}[qrbn]?$/.test(u))fail();
+      const m=board.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});
+      if(m.lan!==u)fail();
+      return m.san;
+    });
+    return {id:g.id,url:String(g.url||''),date:g.date,players,mode,clock:g.clock,
+      resultRaw:g.resultRaw,termination:String(g.termination||''),moves:g.moves,san};
+  });
+  const options={lo,hi,mode,clock,single,hours,label:String(label||mode).slice(0,120),names:[],count:collection.length};
+  return {...newStudy(options),target,collection,imported:true};
 }

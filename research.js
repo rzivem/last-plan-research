@@ -1,8 +1,8 @@
-import {replaceScore,replay,emptyAnalysis,appendScore,finishGame,summary,opponentSummary,exportStudy} from './research-core.js?v=5';
+import {replaceScore,replay,emptyAnalysis,appendScore,finishGame,summary,opponentSummary,exportStudy} from './research-core.js?v=6';
 import {deepTargets,readyBook,stopEngine,releaseEngine,evaluate} from './research-engine.js?v=4';
 import {openingCatalog} from './openings.js?v=3';
-import {GROUPS,CAUSES} from './weaknesses.js?v=3';
-import {sample,newStudy} from './research-sample.js?v=5';
+import {GROUPS,CAUSES} from './weaknesses.js?v=4';
+import {sample,newStudy,collect,fromCollection,exportCollection,importCollection} from './research-sample.js?v=6';
 const $=id=>document.getElementById(id),status=s=>$('status').textContent=s;
 const result=req=>new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error);});
 let db,run,games=[],busy=false,halt=false,controller,lock,last=0,budget;
@@ -17,14 +17,28 @@ function save(game){
   });
 }
 const goal=()=>run.available??run.options.count;
-const complete=()=>goal()<run.options.count?'Архив исчерпан. Найдено '+goal()+' из '+run.options.count+'. Игрок не менялся.':'Исследование завершено.';
+const complete=()=>run.collection?'Выборка сохранена · '+run.collection.length+' из '+run.options.count+'. Выбери глубину и запусти анализ.':goal()<run.options.count?'Архив исчерпан. Найдено '+goal()+' из '+run.options.count+'. Игрок не менялся.':'Исследование завершено.';
 function controls(){
-  $('history').disabled=$('start').disabled=busy;
-  $('toggle').disabled=busy?halt:!run||games.length>=goal();
+  const raw=run?.collection;
+  $('file').disabled=$('collect').disabled=$('history').disabled=$('start').disabled=busy;
+  $('savedSettings').hidden=!raw;
+  $('savedDepth').disabled=busy;
+  $('analyze').disabled=busy||!raw?.length;
+  $('download').textContent=raw?'Сохранить JSON':'Скачать отчёт';
+  $('download').disabled=raw?!raw.length:!games.length;
+  $('toggle').disabled=busy?halt:!run||(raw||games).length>=goal();
   $('toggle').textContent=busy?'Пауза':$('toggle').disabled?'Готово':'Продолжить';
-  $('download').disabled=!games.length;
+  if(raw&&!busy&&raw.length>=goal())$('toggle').textContent='Скачано';
 }
 function draw(){
+  if(run.collection){
+    const n=run.collection.length;
+    $('panel').hidden=false;
+    $('info').textContent=[run.target,run.options.label,n+' / '+goal()].filter(Boolean).join(' · ');
+    $('bar').max=goal();$('bar').value=n;
+    $('counts').textContent='Без анализа · '+new Set(run.collection.flatMap(g=>g.players.map(p=>p.name))).size+' игроков';
+    $('stats').replaceChildren();controls();return;
+  }
   const o=run.options,n=games.length,s=summary(games,run.target);
   $('panel').hidden=false;
   $('info').textContent=(run.target?run.target+' · ':'')+o.label+' · '+n+' / '+goal();
@@ -55,10 +69,54 @@ function draw(){
     box.append(audit);
     if(o.smart)line('Углублено позиций',games.reduce((n,g)=>n+(g.analysis.refined?.length||0),0));
     if(run.target){
-      const note=document.createElement('small');
-      note.textContent=s.repeated.length?'Повторяемость · партий с ошибкой из всех разобранных':'Пока нет одинаковых причин в разных партиях.';
-      box.append(note);
-      for(const r of s.repeated)line(r.label,r.games+' / '+r.total);
+      const report=s.recurrence;
+      const note=(parent,text)=>{
+        const el=document.createElement('small');el.textContent=text;parent.append(el);
+      };
+      const date=t=>new Date(t).toLocaleDateString('ru');
+      const period=p=>p.games?date(p.from)+' – '+date(p.to)+' ('+p.games+')':'—';
+      const ratio=x=>x.games+' / '+x.total;
+      const rate=x=>x.rate===null?'—':x.measured+' / '+x.opportunities+' · '+x.rate.toFixed(1)+'%';
+      const section=(name,parent=box)=>{
+        const el=document.createElement('details'),head=document.createElement('summary');
+        head.textContent=name;el.append(head);parent.append(el);return el;
+      };
+      if(report.patterns.length){
+        const p=section('Повторяющиеся позиции и ходы');
+        note(p,'Совпадения могут относиться к одним и тем же партиям. В цепочке многоточие допускает разные ответы соперника.');
+        for(const x of report.patterns){
+          const group=section((x.kind==='position'?'Позиция':'Цепочка')+' · '+x.moves+' · '+x.hits.length+' п.',p);
+          note(group,CAUSES[x.cause][1]+' · '+(x.color==='white'?'белые':'чёрные'));
+          for(const hit of x.hits){
+            const g=games.find(g=>g.id===hit.id);
+            line(date(g.date)+' · '+g.players.find(p=>p.name!==run.target).name,'Ход '+(1+Math.floor(hit.ply/2)),group);
+          }
+        }
+      }
+      const list=section('Повторяемость · '+report.causes.length+' причин');
+      note(list,'Ранние и поздние партии по дате окончания. Учитываются причины из двух и более партий.');
+      line('Ранние',period(report.early),list);line('Поздние',period(report.late),list);
+      note(list,'Сравнение с соперниками того же рейтингового диапазона в этих же партиях. Интервал доли партий по Уилсону ориентировочный. Повторения дебюта могут делать партии зависимыми.');
+      for(const r of report.causes){
+        const item=section(r.label+' · '+ratio(r.all),list);
+        note(item,({repeatedBoth:'Минимум две партии в каждом периоде',both:'В обоих периодах',one:'Только в одном периоде'})[r.support]);
+        line('Партий с ошибкой · ранее / позже',ratio(r.first)+' → '+ratio(r.last),item);
+        line('Ходов с ошибкой / эпизодов',r.all.errors+' / '+r.episodes,item);
+        line('Доля партий · интервал 95%',r.all.gameShare95.map(x=>Math.round(x)+'%').join(' – '),item);
+        if(r.all.opportunities){
+          line('Ошибки при учтённых возможностях',rate(r.all),item);
+          line('Ранее',rate(r.first),item);line('Позже',rate(r.last),item);
+          line('Партий с возможностью',r.all.opportunityGames,item);
+        }
+        if(r.matched.total){
+          line('Общие партии · игрок / соперники',r.matched.games+' / '+r.peer.games+' из '+r.peer.total,item);
+          if(r.differencePP!==null){
+            line('Игрок в этих партиях',rate(r.matched),item);
+            line('Соперники',rate(r.peer),item);
+            line('Разница',(r.differencePP>0?'+':'')+r.differencePP.toFixed(1)+' п. п.',item);
+          }
+        }
+      }
     }
     if(s.weaknesses.totalWeight){
       const title=document.createElement('small');title.textContent='Доля общего веса ошибок';box.append(title);
@@ -95,7 +153,7 @@ function draw(){
   controls();
 }
 function option(r){
-  return new Option(new Date(r.started).toLocaleString('ru',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+' · '+r.options.label,r.id);
+  return new Option(new Date(r.started).toLocaleString('ru',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+' · '+(r.collection?'Выборка ('+r.collection.length+')':'Анализ')+' · '+(r.target?r.target+' · ':'')+r.options.label,r.id);
 }
 async function select(){
   busy=true;controls();
@@ -103,7 +161,7 @@ async function select(){
     const id=$('history').value,tx=db.transaction(['runs','games']);
     const [r,rows]=await Promise.all([result(tx.objectStore('runs').get(id)),result(tx.objectStore('games').index('study').getAll(id))]);
     run=r;games=rows.map(row=>row.data);if(run.target)games.sort((a,b)=>b.date-a.date);draw();
-    status(games.length===goal()?complete():'Пауза. Можно продолжить с сохранённого места.');
+    status((run.collection||games).length===goal()?complete():'Пауза. Можно продолжить с сохранённого места.');
   }finally{busy=false;controls();}
 }
 async function request(path,label){
@@ -135,19 +193,27 @@ async function start(fresh){
   busy=true;halt=false;budget=100;controls();
   $('error').textContent='';
   if(fresh){
-    run=newStudy(fresh);games=[];$('history').prepend(option(run));$('history').value=run.id;
+    run=fresh;games=[];$('history').prepend(option(run));$('history').value=run.id;
   }
-  draw();status('Загружаю дебютную базу…');
+  draw();status(run.collection?'Собираю выборку…':'Загружаю дебютную базу…');
   let message;
   try{
     await save();
     try{lock=await navigator.wakeLock?.request('screen');}catch{}
+    if(run.collection){
+      await collect(run,request,async()=>{await save();draw();},check);
+      message=complete();return;
+    }
     const [catalog]=await Promise.all([openingCatalog(),readyBook()]);
     if(!catalog)throw Error('Не загрузился справочник дебютов.');
     while(games.length<goal()){
       check();
       if(!run.work){
-        await sample(run,games,request,save);check();
+        if(!run.pending.length){
+          if(run.frozen)throw Error('Неполная сохранённая выборка.');
+          await sample(run,games,request,save);
+        }
+        check();
         run.work={g:run.pending.shift(),a:emptyAnalysis()};await save();draw();
       }
       const {g,a}=run.work,fens=replay(g),title=g.players.map(p=>p.name).join(' — ');
@@ -185,6 +251,8 @@ async function start(fresh){
     releaseEngine();lock?.release().catch(()=>{});lock=null;
     try{await save();}catch{message='Не удалось сохранить прогресс. Скачай готовые партии до закрытия вкладки.';}
     busy=false;draw();status(message);
+    $('history').selectedOptions[0].text=option(run).text;
+    if(run.collection&&run.collection.length===goal()&&!halt)download();
   }
 }
 function settings(){
@@ -196,21 +264,42 @@ function settings(){
   $('hint').textContent=single?'Рейтинг проверяется только у выбранного игрока. Отбор от новых партий к старым по времени окончания. Сводки игрока и соперников разделены.':'Рейтинг обоих проверяется на момент игры.';
 }
 $('kind').onchange=$('depth').onchange=settings;settings();
+function depthOptions(value=$('depth').value){
+  const smart=value==='smart';
+  const [d,t]=smart?[10,120]:value.split(',').map(Number);
+  return {smart,...(smart?{deep:{d:14,t:1000},threshold:4}:{}),limits:{d,t}};
+}
 $('form').onsubmit=e=>{
   e.preventDefault();
   const [lo,hi]=$('band').value.split('–').map(Number),[mode,clock='']=$('clock').value.split(':');
-  const smart=$('depth').value==='smart',single=$('kind').value==='single',hours=single?Number($('hours').value):0;
-  const [d,t]=smart?[10,120]:$('depth').value.split(',').map(Number);
+  const single=$('kind').value==='single',hours=single?Number($('hours').value):0;
   const names=[...new Set($('names').value.toLowerCase().split(/[\s,;]+/).filter(Boolean))];
   if(names.some(n=>!(/^[a-z0-9_-]{2,50}$/.test(n)))){$('error').textContent='Проверь ники Chess.com.';return;}
-  start({lo,hi,mode,clock,names,single,hours,smart,...(smart?{deep:{d:14,t:1000},threshold:4}:{}),limits:{d,t},count:+$('count').value,cap:single?null:+$('cap').value,label:(single?'Один · '+hours+' ч · ':'')+$('band').value+' · '+$('clock').selectedOptions[0].text});
+  const fresh=newStudy({lo,hi,mode,clock,names,single,hours,...depthOptions(),count:+$('count').value,cap:single?null:+$('cap').value,label:(single?'Один · '+hours+' ч · ':'')+$('band').value+' · '+$('clock').selectedOptions[0].text});
+  if(e.submitter?.id==='collect')fresh.collection=[];
+  start(fresh);
   window.scrollTo(0,0);
 };
 $('toggle').onclick=()=>busy?pause():start();
 $('history').onchange=select;
-$('download').onclick=()=>{
-  const url=URL.createObjectURL(new Blob([JSON.stringify(exportStudy(run,games))],{type:'application/json'}));
-  const a=document.createElement('a');a.href=url;a.download='last-plan-'+run.started+'-'+games.length+'.json';
+$('savedDepth').replaceChildren(...Array.from($('depth').options,x=>x.cloneNode(true)));
+$('analyze').onclick=()=>start(fromCollection(run,depthOptions($('savedDepth').value)));
+$('file').onchange=async e=>{
+  const file=e.target.files[0];if(!file||busy)return;
+  busy=true;controls();$('error').textContent='';
+  const old=run;
+  try{
+    if(file.size>100*1024*1024)throw Error('Файл больше 100 МБ.');
+    run=importCollection(JSON.parse(await file.text()));
+    await save();games=[];$('history').prepend(option(run));$('history').value=run.id;
+    draw();status(complete());window.scrollTo(0,0);
+  }catch(err){run=old;$('error').textContent='Не удалось открыть выборку. '+err.message;}
+  finally{e.target.value='';busy=false;controls();}
+};
+$('download').onclick=download;
+function download(){
+  const url=URL.createObjectURL(new Blob([JSON.stringify(run.collection?exportCollection(run):exportStudy(run,games))],{type:'application/json'}));
+  const a=document.createElement('a');a.href=url;a.download=(run.collection?'last-plan-games-':'last-plan-')+run.started+'-'+(run.collection||games).length+'.json';
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
 };
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();});
@@ -225,5 +314,5 @@ try{
   const runs=await result(db.transaction('runs').objectStore('runs').getAll());
   for(const r of runs.sort((a,b)=>b.started-a.started))$('history').append(option(r));
   if(runs.length)await select();
-  $('start').disabled=false;$('error').textContent='';
+  controls();$('error').textContent='';
 }catch(e){$('error').textContent='Хранилище браузера недоступно. '+e.message;}

@@ -8,21 +8,23 @@ h1{font-size:29px;letter-spacing:-1px;margin:22px 0 12px}h2{font-size:18px;margi
 section,form{border:1px solid #363a39;background:#1e2122;border-radius:18px;padding:18px;margin-bottom:16px}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 10px}
 label,p,summary,small{font-size:14px;color:#b6bebb}select,input,button,textarea{font:inherit;font-size:16px;color:#fff;background:#2c3031;border:1px solid #404645;border-radius:11px;padding:11px;width:100%;margin-top:6px}
-button,summary{cursor:pointer}button{font-weight:600;min-height:46px}button:disabled{opacity:.45}button.primary{background:#bde49e;color:#162114;border:none}
+button,summary{cursor:pointer;overflow-wrap:anywhere}button{font-weight:600;min-height:46px}button:disabled{opacity:.45}button.primary{background:#bde49e;color:#162114;border:none}
 details{margin:16px 0}details label{display:block;margin-top:12px}progress{width:100%;accent-color:#bde49e;height:12px}
-#status{color:#dfead8;overflow-wrap:anywhere}.line{display:flex;justify-content:space-between;gap:10px;margin:9px 0;font-size:14px}.line b{white-space:nowrap;font-variant-numeric:tabular-nums}#history{margin-bottom:12px}#stats{margin-top:18px}p:last-child{margin-bottom:0}
+#status{color:#dfead8;overflow-wrap:anywhere}.line{display:flex;justify-content:space-between;gap:10px;margin:9px 0;font-size:14px}.line b{text-align:right;flex-shrink:0;max-width:65%;font-variant-numeric:tabular-nums}#history{margin-bottom:12px}#stats{margin-top:18px}p:last-child{margin-bottom:0}
 </style></head>
 <body><main><a href="https://rzivem.github.io/last-plan/">‹ Last Plan</a>
 <h1>Исследования партий</h1>
-<small>Детектор 3 · варианты до 7 полуходов</small>
+<small>Детектор 4 · варианты до 7 полуходов</small>
 <section id="panel" hidden>
-<h2>Мои исследования</h2><select id="history" aria-label="Сохранённые исследования"></select>
+<h2>Исследования и выборки</h2><select id="history" aria-label="Сохранённые исследования"></select>
 <div id="info"></div><progress id="bar" value="0" max="1"></progress>
 <small id="counts"></small>
 <p id="status" role="status"></p>
 <div class="grid"><button id="toggle" class="primary">Продолжить</button><button id="download">Скачать JSON</button></div>
+<div id="savedSettings" hidden><label>Глубина для выбранных партий<select id="savedDepth"></select></label><button id="analyze" class="primary">Анализировать выборку</button></div>
 <div id="stats"></div>
 </section>
+<section><label>Открыть выборку или отчёт Last Plan<input id="file" type="file" accept=".json,application/json" disabled></label><small>Из отчёта будут взяты только партии. Глубину можно выбрать перед анализом.</small></section>
 <form id="form">
 <h2>Новое исследование</h2>
 <div class="grid">
@@ -44,9 +46,11 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <label>Свои ники Chess.com через пробел<textarea rows="2" id="names" placeholder="По умолчанию случайные игроки"></textarea></label>
 <small id="sourceHint">Если указать ники, поиск ограничится тремя последними доступными месяцами этих игроков.</small>
 </details>
-<button id="start" class="primary" disabled>Начать исследование</button>
+<button id="start" class="primary" disabled>Сразу анализировать</button>
+<button id="collect" disabled>Скачать партии без анализа</button>
+<small>Выборка останется в истории. Её можно сохранить в JSON и разобрать позже.</small>
 <p id="error" role="alert">Загрузка…</p>
 <p>Только рейтинговые партии в обычные шахматы. <span id="hint">Рейтинг обоих проверяется на момент игры.</span> Партии выбираются случайно из недавних архивов игроков из открытых списков Chess.com и их соперников. У игроков разные шансы попасть в выборку.</p>
 </form>
 <p>Оставь вкладку открытой и экран включённым. При сворачивании анализ встанет на паузу. Данные хранятся в этом браузере отдельно от профиля. Скачай JSON до очистки данных сайта.</p>
-</main><script type="module" src="./research.js?v=5"></script></body></html>
+</main><script type="module" src="./research.js?v=6"></script></body></html>

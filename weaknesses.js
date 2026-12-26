@@ -8,7 +8,7 @@ import {see} from './style-v4.js?v=4';
 import {openingLine,phaseOf} from './openings.js?v=3';
 
 import {researchCause} from './research-tactics.js?v=2';
-export const WEAKNESS_VERSION=3;
+export const WEAKNESS_VERSION=4;
 export const GROUPS={
   awareness:'Тактическая внимательность',tactics:'Реализация тактики',
   opening:'Дебют и развитие',king:'Безопасность короля',pawns:'Пешечная структура',
@@ -146,6 +146,11 @@ export function assessPosition({fen,played,best,reply,cp,after,lines,ply=0,previ
   if(bestMate)opportunities.add('missedMate');
   if(!bestMate&&bestGain>0)opportunities.add('missedMaterial');
   if(!bestMate&&attack)opportunities.add(missed[attack]);
+  if(bestIds.has('18.7')&&cp>=100&&see(fen,best)>=0)opportunities.add('missedMateThreat');
+  if(phase==='end'&&bestIds.has('19.4')&&cp>=100&&see(fen,best)>=0)opportunities.add('missedAdvance');
+  if(phase==='open'&&bestIds.has('11.1')&&!bestIds.has('21.17')&&legal.some(m=>m.piece==='q'))
+    opportunities.add('queen');
+  if(cp>90000&&cp<99900)opportunities.add('missedForcedMate');
   const base={ply,phase,opening,played,best,reply:answer?.lan??null,loss,weight,
     scoreSource:terminal?'terminal':same?'sameSearch':'nextPosition',
     opportunities:[...opportunities]};
@@ -249,7 +254,14 @@ export async function scanWeaknesses(g,{catalog=null,active=()=>true}={}){
     if(r){
       decisions++;
       for(const k of r.opportunities)counts[k]=(counts[k]||0)+1;
-      if(r.weight)errors.push(r);
+      if(r.weight){
+        r.position=fens[i].split(' ').slice(0,4).join(' ');
+        const u=r.source==='best'?r.best:r.reply;
+        const board=r.source==='best'?cAt(i):cAt(i+1);
+        function cAt(index){return new Chess(fens[index]);}
+        if(u)r.action=[u,board.get(u.slice(0,2))?.type,board.get(u.slice(2,4))?.type||'-'].join('/');
+        errors.push(r);
+      }
     }
     if(performance.now()-start>12){await pause();start=performance.now();}
   }
@@ -263,7 +275,7 @@ export function summarizeWeaknesses(results){
   report.unresolvedByPhase=Object.fromEntries(['open','mid','end'].map(k=>[k,{errors:0,weight:0,unresolved:0,unresolvedWeight:0}]));
   report.episodes=0;report.recurring=[];
   for(const r of results){
-    if(!r||![1,2,WEAKNESS_VERSION].includes(r.version)){report.skipped++;continue;}
+    if(!r||![1,2,3,WEAKNESS_VERSION].includes(r.version)){report.skipped++;continue;}
     if(r.version<WEAKNESS_VERSION)report.legacyGames++;
     report.analyzedGames++;report.decisions+=r.decisions;
     for(const [k,n] of Object.entries(r.counts)){
@@ -281,7 +293,9 @@ export function summarizeWeaknesses(results){
       // Only chain adjacent decisions with the same concrete attack and
       // target. No statistical discount is applied to the original losses.
       const key=e.detail?.square&&['allowedTrap','missedTrap','allowedRestriction','missedRestriction'].includes(e.cause)
-        ?[e.cause,e.source==='best'?e.best:e.reply,e.detail.square].join('/') : null;
+        ?[e.cause,e.source==='best'?e.best:e.reply,e.detail.square].join('/') :
+        e.action&&['missedMaterial','missedMate','missedFork','missedPin','missedDiscovery','missedSkewer','fork','ignoredThreat','pin','discovery','invasion'].includes(e.cause)
+        ?[e.cause,e.source,e.action].join('/') : null;
       if(key&&last?.key===key&&last.plies.at(-1)+2===e.ply){
         last.plies.push(e.ply);last.weight+=e.weight;
         if(last.plies.length===2)report.recurring.push(last);
