@@ -7,8 +7,8 @@ import {detectNeutral} from './neutral.js?v=4';
 import {see} from './style-v4.js?v=4';
 import {openingLine,phaseOf} from './openings.js?v=3';
 
-import {researchCause} from './research-tactics.js?v=1';
-export const WEAKNESS_VERSION=2;
+import {researchCause} from './research-tactics.js?v=2';
+export const WEAKNESS_VERSION=3;
 export const GROUPS={
   awareness:'Тактическая внимательность',tactics:'Реализация тактики',
   opening:'Дебют и развитие',king:'Безопасность короля',pawns:'Пешечная структура',
@@ -51,6 +51,14 @@ export const CAUSES={
   missedRestriction:['tactics','Упущенное нападение на стеснённого ферзя','28.28'],
   allowedForcedMate:['king','Допущенный форсированный мат','28.30'],
   missedForcedMate:['tactics','Упущенный форсированный мат','28.31'],
+  unsafeRecapture:['king','Ответное взятие допускает мат','28.32'],
+  allowedMateThreat:['king','Допущенная угроза мата','28.33'],
+  missedMateThreat:['tactics','Упущенная угроза мата','28.34'],
+  checkSequence:['awareness','Потеря материала после серии шахов','28.35'],
+  intermediateCapture:['awareness','Промежуточное взятие с выигрышем материала','28.36'],
+  passedAdvance:['ending','Допущенное продвижение проходной','28.37'],
+  missedAdvance:['ending','Упущенное продвижение проходной','28.38'],
+  kingEntry:['ending','Вторжение короля к пешке','28.39'],
   unknown:['unknown','Причина не установлена']
 };
 const chance=x=>100/(1+Math.exp(-.00368208*Math.max(-1000,Math.min(1000,x))));
@@ -101,12 +109,14 @@ function priorForks(c,optimal,ply){
     if(!double)continue;
     const u=sq(m.from)+dest;
     if(see(fen,u)<0||tactic(events(fen,u,{ply:ply+1}))!=='fork')continue;
-    if(!sameThreat(optimal,u,'fork',ply))result.push(u);
+    if(!sameThreat(optimal,u,'fork',ply,fen))result.push(u);
   }
   return result;
 }
-function sameThreat(optimal,u,kind,ply){
+function sameThreat(optimal,u,kind,ply,actual){
   try{play(new Chess(optimal.fen()),u);}catch{return false;}
+  const net=see(actual,u),alt=see(optimal.fen(),u);
+  if(net!==null&&alt!==null&&net>=0&&(alt<0||net-alt>=3))return false;
   return tactic(events(optimal.fen(),u,{ply:ply+1}))===kind;
 }
 const missed={fork:'missedFork',pin:'missedPin',skewer:'missedSkewer',discovery:'missedDiscovery'};
@@ -160,7 +170,7 @@ export function assessPosition({fen,played,best,reply,cp,after,lines,ply=0,previ
   if(bestMate&&!move.san.endsWith('#'))return result('missedMate','best');
   if(chosen.isStalemate()&&cp>0)return result('stalemate','played');
   if(answer?.san.endsWith('#'))return result(own.has('28.9')?'greedy':'allowedMate','reply');
-  const explain=()=>researchCause({fen,move,top,answer,previous,optimal,chosen,cp,value,loss,bestLine,replyLine});
+  const explain=()=>researchCause({phase,own,enemy,bestIds,fen,move,top,answer,previous,optimal,chosen,cp,value,loss,bestLine,replyLine});
   const attributed=x=>({...result(x.cause,x.source),detail:x.facts});
   if(cp>90000||value< -90000){
     const x=explain();
@@ -174,7 +184,7 @@ export function assessPosition({fen,played,best,reply,cp,after,lines,ply=0,previ
      (answer.to===move.to||own.has('28.1'))&&!(won>0))
     return result(move.captured&&answer.to===move.to?'giveaway':'hanging','reply');
   if(bestGain>=3&&won!==null&&won<bestGain&&best!==played)return result('missedMaterial','best');
-  if(counter&&answer&&!sameThreat(optimal,answer.lan,counter,ply))return result(counter,'reply');
+  if(counter&&answer&&(counter!=='fork'||see(chosen.fen(),answer.lan)>=0)&&!sameThreat(optimal,answer.lan,counter,ply,chosen.fen()))return result(counter,'reply');
   if(bestGain>0&&won!==null&&won<bestGain&&best!==played)return result('missedMaterial','best');
   if(attack&&tactic(own)!==attack)return result(missed[attack],'best');
   for(const [id,cause] of [['19.11','opposition'],['28.11','trade'],['28.8','castle'],['16.5','shield'],
@@ -253,8 +263,8 @@ export function summarizeWeaknesses(results){
   report.unresolvedByPhase=Object.fromEntries(['open','mid','end'].map(k=>[k,{errors:0,weight:0,unresolved:0,unresolvedWeight:0}]));
   report.episodes=0;report.recurring=[];
   for(const r of results){
-    if(!r||![1,WEAKNESS_VERSION].includes(r.version)){report.skipped++;continue;}
-    if(r.version===1)report.legacyGames++;
+    if(!r||![1,2,WEAKNESS_VERSION].includes(r.version)){report.skipped++;continue;}
+    if(r.version<WEAKNESS_VERSION)report.legacyGames++;
     report.analyzedGames++;report.decisions+=r.decisions;
     for(const [k,n] of Object.entries(r.counts)){
       causes[k].opportunities=(causes[k].opportunities||0)+n;

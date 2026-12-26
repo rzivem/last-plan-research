@@ -1,8 +1,8 @@
-import {replaceScore,replay,emptyAnalysis,appendScore,finishGame,summary,opponentSummary,exportStudy} from './research-core.js?v=4';
+import {replaceScore,replay,emptyAnalysis,appendScore,finishGame,summary,opponentSummary,exportStudy} from './research-core.js?v=5';
 import {deepTargets,readyBook,stopEngine,releaseEngine,evaluate} from './research-engine.js?v=4';
 import {openingCatalog} from './openings.js?v=3';
-import {GROUPS,CAUSES} from './weaknesses.js?v=2';
-import {sample,newStudy} from './research-sample.js?v=4';
+import {GROUPS,CAUSES} from './weaknesses.js?v=3';
+import {sample,newStudy} from './research-sample.js?v=5';
 const $=id=>document.getElementById(id),status=s=>$('status').textContent=s;
 const result=req=>new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error);});
 let db,run,games=[],busy=false,halt=false,controller,lock,last=0,budget;

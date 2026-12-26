@@ -1,5 +1,5 @@
 import {Chess} from './vendor/chess.js';
-import {scanWeaknesses,summarizeWeaknesses,GROUPS,CAUSES} from './weaknesses.js?v=2';
+import {scanWeaknesses,summarizeWeaknesses,GROUPS,CAUSES} from './weaknesses.js?v=3';
 import {neutralReview} from './neutral.js?v=4';
 import {phaseOf,openingLine} from './openings.js?v=3';
 import {prepare,playerTraits} from './style-v4.js?v=4';
@@ -138,10 +138,10 @@ export function opponentSummary(games,target){
   return {method:'opponents-of-target',...aggregate(observations),cohorts};
 }
 export function exportStudy(run,games){
-  return {schema:'last-plan.research.v4',createdAt:run.started,exportedAt:Date.now(),parameters:run.options,
+  return {schema:'last-plan.research.v5',createdAt:run.started,exportedAt:Date.now(),parameters:run.options,
     sample:{target:run.target||null,method:run.options.single?'Single account, target rating only. Latest qualifying games first, minimum elapsed time between game ends. Random search favors active accounts.':'Random public player lists or supplied seeds, shuffled recent monthly archives and opponents; both ratings inclusive; unique rated standard games, min 2 plies. Not a uniform Chess.com sample.',
     archives:run.archives,lists:run.lists,accountsChecked:run.checked.length,requests:run.requests,completed:games.length,requested:run.options.count},
-    conventions:{pv:'Best Stockfish line per position in UCI, up to 7 plies. Before and after lines are independent. Null for older or terminal positions.',detector:'Weaknesses v2. Original scores unchanged. v1 endError counts as unresolved. Episodes are supplementary.',engine:'Stockfish 19 lite single, MultiPV 5, depth and time limits per position',refined:'Positions rechecked with deep limits, zero based; depth records achieved depth',whiteCp:'white POV',mpv:'side to move, first move and score',ply:'zero-based',events:'neutral detector IDs per ply',weaknesses:run.target?'Summary only for target. Repeated primary causes in distinct games. Raw games include both sides. Opponents is a separate convenience sample, grouped by own rating at game time and exact control.':'Both colors. One loss per decision, allocated fractions. Conditional rates use measured opportunities. Game count in weakness summary counts player-games.',style:'Individual game, no Maia. Sparse axes may be null.',groups:GROUPS,causes:CAUSES},
+    conventions:{pv:'Best Stockfish line per position in UCI, up to 7 plies. Before and after lines are independent. Null for older or terminal positions.',detector:'Weaknesses v3. Original scores unchanged. v1 endError counts as unresolved. Episodes are supplementary.',engine:'Stockfish 19 lite single, MultiPV 5, depth and time limits per position',refined:'Positions rechecked with deep limits, zero based; depth records achieved depth',whiteCp:'white POV',mpv:'side to move, first move and score',ply:'zero-based',events:'neutral detector IDs per ply',weaknesses:run.target?'Summary only for target. Repeated primary causes in distinct games. Raw games include both sides. Opponents is a separate convenience sample, grouped by own rating at game time and exact control.':'Both colors. One loss per decision, allocated fractions. Conditional rates use measured opportunities. Game count in weakness summary counts player-games.',style:'Individual game, no Maia. Sparse axes may be null.',groups:GROUPS,causes:CAUSES},
     summary:summary(games,run.target),opponents:opponentSummary(games,run.target),games};
 }
 

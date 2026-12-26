@@ -101,7 +101,7 @@ function counterCheck(attack,first){
   return {square:attack.to,check:first.lan,defenses:replies.length};
 }
 
-export function researchCause({fen,move,top,answer,previous,optimal,chosen,cp,value,loss,bestLine,replyLine}){
+export function researchCause({phase,own,enemy,bestIds,fen,move,top,answer,previous,optimal,chosen,cp,value,loss,bestLine,replyLine}){
   const hit=(cause,source,facts)=>({cause,source,facts});
   if(cp>90000&&value<90000&&cp<99900)
     return hit('missedForcedMate','best',{mateIn:(100000-cp)/100});
@@ -109,6 +109,46 @@ export function researchCause({fen,move,top,answer,previous,optimal,chosen,cp,va
     return hit('allowedForcedMate','reply',{mateIn:(100000+value)/100});
   const best=variation(fen,bestLine,top.lan);
   const reply=answer?variation(chosen.fen(),replyLine,answer.lan):null;
+  if(loss>=5&&value<=-100&&answer){
+    const alt=legal(new Chess(optimal.fen()),answer.lan);
+    const lines=matingRecaptures(answer);
+    if(lines&&!matingRecaptures(alt))return hit('unsafeRecapture','reply',{lines});
+    if(enemy.has('18.7')&&see(answer.before,answer.lan)>=0){
+      const threat=threatAfter(answer);
+      if(threat&&!threatAfter(alt))return hit('allowedMateThreat','reply',{first:answer.lan,threat});
+    }
+    if(own.has('28.12')&&see(answer.before,answer.lan)>=0&&!check(answer)){
+      const targets=exposedTarget(answer);
+      if(targets.length&&!exposedTarget(alt).length){
+        const facts={attack:answer.lan,targets};
+        if(own.has('28.2'))return hit('fork','reply',facts);
+        if(own.has('28.3')&&enemy.has('1.31'))return hit('pin','reply',facts);
+      }
+    }
+    if(reply?.settled&&reply.balance-gain(move)>=2){
+      const ms=reply.moves, facts={line:ms.map(m=>m.lan),net:reply.balance-gain(move)};
+      const other=new Chess(optimal.fen());
+      const target=check(ms[0])&&check(ms[2])?4:2;
+      const stillWins=ms.slice(0,target+1).every((m,i)=>{
+        const next=legal(other,m.lan);
+        return next&&next.captured===m.captured&&check(next)===check(m)&&
+          (i!==target||see(next.before,next.lan)>0);
+      });
+      if(!stillWins&&check(ms[0])&&check(ms[2])&&ms[4]?.captured&&see(ms[4].before,ms[4].lan)>0)
+        return hit('checkSequence','reply',facts);
+      if(!stillWins&&ms[0].captured&&ms[1].captured&&ms[1].to===ms[0].to&&ms[2].captured&&
+         ms[2].to!==ms[0].to&&see(ms[2].before,ms[2].lan)>0)
+        return hit('intermediateCapture','reply',facts);
+    }
+  }
+  if(loss>=5&&cp>=100&&bestIds.has('18.7')&&!own.has('18.7')&&see(fen,top.lan)>=0){
+    const threat=threatAfter(top);
+    if(threat&&!threatAfter(move))return hit('missedMateThreat','best',{first:top.lan,threat});
+  }
+  if(loss>=5&&phase==='end'){
+    const ending=endgame(move,top,answer,optimal,own,enemy,bestIds,cp,value);
+    if(ending)return ending;
+  }
   if(loss>=4&&between(previous,top,best)&&!check(move)){
     const takeBack=move.captured&&move.to===previous.to;
     if(takeBack||best?.moves[2]?.to===previous.to)
@@ -153,4 +193,46 @@ export function researchCause({fen,move,top,answer,previous,optimal,chosen,cp,va
   if(better>=2&&cp>=120&&best.moves.slice(2).some((m,i)=>i%2===0&&m.captured))
     return hit('missedSequence','best',facts);
   return null;
+}
+
+function mate(board){
+  return board?.moves({verbose:true}).find(m=>m.san.endsWith('#'))?.lan;
+}
+function threatAfter(m){
+  if(!m)return null;
+  return mate(onTurn(new Chess(m.after),m.color));
+}
+function matingRecaptures(first){
+  if(!first?.captured||see(first.before,first.lan)>=0)return null;
+  const replies=captures(new Chess(first.after),first.to);
+  if(!replies.length)return null;
+  const lines=replies.map(r=>[first.lan,r.lan,mate(new Chess(r.after))]);
+  return lines.every(l=>l[2])?lines:null;
+}
+
+function endgame(move,top,answer,optimal,own,enemy,bestIds,cp,value){
+  const hit=(cause,source,facts)=>({cause,source,facts});
+  const alt=answer&&legal(new Chess(optimal.fen()),answer.lan);
+  if(answer&&enemy.has('19.4')&&!alt&&value<=-100&&see(answer.before,answer.lan)>=0)
+    return hit('passedAdvance','reply',{advance:answer.lan});
+  if(bestIds.has('19.4')&&!own.has('19.4')&&cp>=100&&see(top.before,top.lan)>=0)
+    return hit('missedAdvance','best',{advance:top.lan});
+  if(answer?.piece!=='k'||answer.captured||alt||value> -100||!enemy.has('19.1'))return null;
+  const before=new Chess(answer.before),after=new Chess(answer.after);
+  const men=after.board().flat().filter(Boolean);
+  if(men.some(p=>!['p','k'].includes(p.type)))return null;
+  const pawn=men.find(p=>p.type==='p'&&p.color===move.color&&
+    !before.isAttacked(p.square,answer.color)&&after.attackers(p.square,answer.color).includes(answer.to)&&
+    !after.isAttacked(p.square,move.color)&&optimal.get(p.square)?.color===move.color);
+  if(pawn)return hit('kingEntry','reply',{entry:answer.lan,target:pawn.square});
+}
+
+// A neutral fork or pin alone may be harmless. Require a new profitable
+// target for the attacking piece, with the same reply tested after defense.
+function exposedTarget(first){
+  if(!first||check(first)||first.piece==='k')return [];
+  const c=onTurn(new Chess(first.after),first.color);
+  if(!c)return [];
+  return c.moves({square:first.to,verbose:true}).filter(m=>m.captured&&
+    VAL[m.captured]>=3&&see(c.fen(),m.lan)>0).map(m=>m.to);
 }

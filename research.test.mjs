@@ -179,3 +179,38 @@ test('UCI parsing preserves the legal best PV, independent from other variants a
   assert.equal(variation(fen,r.pv,'d2d4'),null);
  }finally{releaseEngine();globalThis.Worker=previous;}
 });
+
+function fixture(fen,played,best,reply,cp,after,replyLine){
+ return assessPosition({fen,played,best,reply,cp,after,replyLine,ply:44,lines:[[best,cp]]});
+}
+test('same queen fork fails to a recapture only after the best defense',()=>{
+ const r=fixture('r5r1/p1p2k2/5pNQ/8/P7/2P3P1/1Pq2PP1/R5K1 b - - 0 29','g8g6','c2g6','h6h7',477,-525);
+ assert.equal(r.cause,'fork');
+});
+test('material recapture allows a verified back rank mate',()=>{
+ const r=fixture('4r1k1/5ppp/pq6/1p6/4n3/1P3N1P/2Q3P1/4R2K b - - 3 25','e4f2','b6e6','c2f2',422,-336);
+ assert.equal(r.cause,'unsafeRecapture');
+ assert.deepEqual(r.detail.lines,[['c2f2','b6f2','e1e8']]);
+});
+test('quiet mating threat is distinct from a forced mate',()=>{
+ const r=fixture('rn3rk1/p4ppp/bbp5/3p4/1P2P3/1Q1PqN2/PBP1N1PP/R3K2R w KQ - 2 15','e4d5','f3d4','f8e8',207,-565);
+ assert.equal(r.cause,'allowedMateThreat');
+ assert.equal(r.detail.threat,'e3e2');
+});
+for(const [cause,args,line] of [
+ ['intermediateCapture',['4r1k1/1r2bppp/p1p2n2/1p2B3/2p5/P5PB/1P3P1P/R3R1K1 b - - 5 23','b7d7','f6d5','e5f6',333,-493],['e5f6','g7f6','h3d7','e8d8','d7h3']],
+ ['checkSequence',['r1bR4/1p4kp/4p1p1/2q5/4P3/1P6/1KP1Q1PP/4R3 w - - 1 32','e2c4','e2d3','c5a3',412,-389],['c5a3','b2c3','a3a5','b3b4','a5d8']]
+])test(cause+' needs a legal and complete analysis line',()=>{
+ assert.notEqual(fixture(...args).cause,cause);
+ assert.notEqual(fixture(...args,line.slice(0,3)).cause,cause);
+ assert.equal(fixture(...args,line).cause,cause);
+});
+test('passed pawn on b2 is allowed and then missed by opposite sides',()=>{
+ const fen='5k2/5ppp/8/3bP3/p2P2P1/Ppn1B2P/5P2/1R4K1 w - - 3 34';
+ const r=fixture(fen,'b1c1','b1b2','b3b2',2,-450);
+ assert.equal(r.cause,'passedAdvance');
+ const next=new Chess(fen).move('b1c1').after;
+ const s=fixture(next,'c3e2','b3b2','g1f1',450,-2);
+ assert.equal(s.cause,'missedAdvance');
+ assert.equal(s.detail.advance,r.detail.advance);
+});
