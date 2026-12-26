@@ -1,9 +1,9 @@
-import {replaceScore,replay,emptyAnalysis,appendScore,finishGame,summary,opponentSummary,exportStudy} from './research-core.js?v=6';
+import {replaceScore,replay,emptyAnalysis,appendScore,finishGame,summary,opponentSummary,exportStudy} from './research-core.js?v=7';
 import {deepTargets,readyBook,stopEngine,releaseEngine,evaluate} from './research-engine.js?v=4';
 import {openingCatalog} from './openings.js?v=3';
-import {GROUPS,CAUSES} from './weaknesses.js?v=4';
-import {readFiles,batchRuns,nextIndex,reportsZip} from './research-batch.js?v=1';
-import {sample,newStudy,collect,fromCollection,exportCollection} from './research-sample.js?v=6';
+import {GROUPS,CAUSES} from './weaknesses.js?v=5';
+import {readFiles,batchRuns,nextIndex,reportsZip} from './research-batch.js?v=2';
+import {sample,newStudy,collect,fromCollection,exportCollection} from './research-sample.js?v=7';
 const $=id=>document.getElementById(id),status=s=>$('status').textContent=s;
 const result=req=>new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error);});
 let counts=[],preparing=false;

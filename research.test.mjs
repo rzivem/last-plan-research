@@ -308,3 +308,23 @@ test('ZIP separates duplicate unicode filenames and removes directory separators
  }
  assert.equal(p,end);
 });
+
+import {detectNeutral} from './neutral.js';
+test('en passant followed by another capture does not attack from an empty square',()=>{
+ for(const [fen,move,next,follow] of [
+  ['7k/p7/8/3pP3/8/8/R7/K7 w - d6 0 1','e5d6','h8h7','a2a7'],
+  ['k7/r7/8/8/3Pp3/8/P7/7K b - d3 0 1','e4d3','h1h2','a7a2']
+ ]){
+  const events=detectNeutral(fen,move,{next,follow});
+  assert.ok(events.length);assert.equal(events.some(e=>e.id==='2.15'),false);
+ }
+});
+test('en passant can remove an actual pawn defender on its original square',()=>{
+ for(const [fen,move,next,follow] of [
+  ['7k/8/8/3pP3/4n3/8/4R3/K7 w - d6 0 1','e5d6','h8h7','e2e4'],
+  ['k7/4r3/8/4N3/3Pp3/8/8/7K b - d3 0 1','e4d3','h1h2','e7e5']
+ ]){
+  const events=detectNeutral(fen,move,{next,follow});
+  assert.ok(events.some(e=>e.id==='2.15'));
+ }
+});

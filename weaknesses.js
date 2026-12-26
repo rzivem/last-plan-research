@@ -3,7 +3,7 @@
 // All ply indexes are zero-based, as in neutralReview. Only actual replies
 // may be used as history, never as continuations of hypothetical moves.
 import {Chess} from './vendor/chess.js';
-import {detectNeutral} from './neutral.js?v=4';
+import {detectNeutral} from './neutral.js?v=5';
 import {see} from './style-v4.js?v=4';
 import {openingLine,phaseOf} from './openings.js?v=3';
 
@@ -248,9 +248,10 @@ export async function scanWeaknesses(g,{catalog=null,active=()=>true}={}){
   for(let i=sign===1?0:1;i<n;i+=2){
     if(!active())return null;
     if(!a.best[i])continue;
-    const r=assessPosition({fen:fens[i],played:g.moves[i],best:a.best[i],reply:a.best[i+1],
+    let r;try{r=assessPosition({fen:fens[i],played:g.moves[i],best:a.best[i],reply:a.best[i+1],
       cp:sign*a.whiteCp[i],after:sign*a.whiteCp[i+1],lines:a.mpv[i],ply:i,
-      bestLine:a.pv?.[i],replyLine:a.pv?.[i+1],previous:history[i-1],twoBack:history[i-2],opening:line[i]??null});
+      bestLine:a.pv?.[i],replyLine:a.pv?.[i+1],previous:history[i-1],twoBack:history[i-2],opening:line[i]??null});}
+    catch(e){throw Error(`Партия ${g.id} · ход ${Math.floor(i/2)+1} ${g.color==='white'?'белых':'чёрных'} · слабости: ${e.message}`,{cause:e});}
     if(r){
       decisions++;
       for(const k of r.opportunities)counts[k]=(counts[k]||0)+1;

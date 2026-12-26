@@ -16,7 +16,9 @@ const around = s => SQUARES.filter(t=>dist(s,t)===1);
 const opposite = c => c==='w'?'b':'w';
 const square = i => sq(i&7,8-(i>>4));
 const uci = m => square(m.from)+square(m.to)+(m.promotion||'');
-const pieceAt = (c,s,t,color) => c.get(s)?.type===t && c.get(s).color===color;
+const pieceAt = (c,s,t,color) => {
+  const p=c.get(s);return !!p&&p.type===t&&p.color===color;
+};
 const material = ps => ps.reduce((v,p)=>v+VAL[p.type],0);
 const between = (s,t,p) => {
   const x=file(t)-file(s), y=t[1]-s[1], dx=file(p)-file(s), dy=p[1]-s[1];
@@ -36,7 +38,10 @@ function position(c) {
   const total=material(pieces)-pawns.length;
   const end=total<=26 || (total<=32 && !pieces.some(p=>p.type==='q'));
   const locked=pawns.filter(p=>p.color==='w' && step(p.square,'w') && pieceAt(c,step(p.square,'w'),'p','b'));
-  const attack=(s,t)=>c.attackers(t,c.get(s).color).includes(s);
+  const attack=(s,t)=>{
+    const p=c.get(s);
+    return !!p&&c.attackers(t,p.color).includes(s);
+  };
   const shield=color=>of(color,'p').filter(p=>dist(p.square,king(color))===1 && rank(p.square,color)>rank(king(color),color));
   const protectedByPawn=(s,color)=>c.attackers(s,color).some(t=>c.get(t).type==='p');
   const connections=(color,a,b)=>of(color,a).flatMap(p=>of(color,b)
@@ -90,8 +95,9 @@ function rays(P,color) {
 // A geometric attack on a piece counts as a fork arm only if the capture
 // would leave the attacker's king safe, including when the opponent is in check.
 function targets(P,from) {
-  const side=P.c.get(from).color, enemy=opposite(side);
-  if(P.c.get(from).type==='k') return P.of(enemy).filter(p=>P.attack(from,p.square)&&!P.c.isAttacked(p.square,enemy));
+  const p=P.c.get(from);if(!p)return [];
+  const side=p.color, enemy=opposite(side);
+  if(p.type==='k') return P.of(enemy).filter(p=>P.attack(from,p.square)&&!P.c.isAttacked(p.square,enemy));
   const pins=rays(P,enemy).filter(r=>r.front===from && r.back===P.king(side));
   return P.of(enemy).filter(p=>P.attack(from,p.square) &&
     pins.every(r=>p.square===r.source || between(r.source,r.back,p.square)));
@@ -220,8 +226,10 @@ export function detectNeutral(fen,u,ctx={}) {
   }
 
   // An actual continuation confirms deflections, removals and intermediate moves.
+  // En passant removes the pawn beside the moving pawn, not at the destination.
+  const capturedSquare=m.flags.includes('e')?to[0]+from[1]:to;
   const removal=captured&&follow?.captured&&follow.to!==to&&before.get(follow.to)?.color===them&&
-    B.attack(to,follow.to)&&!future.isAttacked(follow.to,them)&&see(reply.after,follow.lan)>0;
+    B.attack(capturedSquare,follow.to)&&!future.isAttacked(follow.to,them)&&see(reply.after,follow.lan)>0;
   add('2.15',removal,line);
   add('2.16 14.31 17.8',removal&&trade,line);
   add('17.7',removal&&trade&&B.isolated({...before.get(follow.to),square:follow.to}),line);

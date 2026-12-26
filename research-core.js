@@ -1,7 +1,7 @@
 import {recurrence} from './recurrence.js?v=1';
 import {Chess} from './vendor/chess.js';
-import {scanWeaknesses,summarizeWeaknesses,GROUPS,CAUSES} from './weaknesses.js?v=4';
-import {neutralReview} from './neutral.js?v=4';
+import {scanWeaknesses,summarizeWeaknesses,GROUPS,CAUSES} from './weaknesses.js?v=5';
+import {neutralReview} from './neutral.js?v=5';
 import {phaseOf,openingLine} from './openings.js?v=3';
 import {prepare,playerTraits} from './style-v4.js?v=4';
 import {metrics,inBook} from './research-engine.js?v=4';
@@ -75,7 +75,8 @@ export async function finishGame(g,a,fens,catalog,active=()=>true){
   const at=neutralReview({...g,color:'white',result:g.resultRaw==='1/2-1/2'?'d':undefined},{...analysis,fens},inBook,catalog);
   for(let i=0;i<g.moves.length;i++){
     if(!active())return null;
-    events.push(at(i).map(e=>e.id));
+    try{events.push(at(i).map(e=>e.id));}
+    catch(e){throw Error(`Партия ${g.id} · ход ${Math.floor(i/2)+1} ${i%2?'чёрных':'белых'} · ситуации: ${e.message}`,{cause:e});}
     if(i%4===3)await new Promise(r=>setTimeout(r,0));
   }
   for(const color of ['white','black']){
