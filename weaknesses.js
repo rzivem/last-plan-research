@@ -63,7 +63,7 @@ export const CAUSES={
   kingEntry:['ending','Вторжение короля к пешке','28.39'],
   unknown:['unknown','Причина не установлена']
 };
-const chance=x=>100/(1+Math.exp(-.00368208*Math.max(-1000,Math.min(1000,x))));
+export const chance=x=>100/(1+Math.exp(-.00368208*Math.max(-1000,Math.min(1000,x))));
 export const weightOf=loss=>Number.isFinite(loss)&&loss>=2?(loss/10)**1.3:0;
 const score=x=>Number.isFinite(x)&&Math.abs(x)<=100000;
 const uci=u=>typeof u==='string'&&/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(u);

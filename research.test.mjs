@@ -74,6 +74,10 @@ test('summary and JSON isolate target and preserve both raw colors',async()=>{
  [0,0,0,0,0,900,0].forEach((cp,i)=>appendScore(a,{cp,best:best[i],mpv:[[best[i],cp]]},i));
  const r=await finishGame(g,a,replay(g),null);
  const data=exportStudy({...newStudy(single),target:'testa'},[r]);
+ assert.equal(data.schema,"last-plan.research.v8");
+ assert.equal(data.summary.realization.total.objectiveWeight,data.summary.weaknesses.totalWeight);
+ assert.equal(data.opponents.realization.total.errors,data.opponents.weaknesses.errors);
+ assert.ok(data.games[0].sides.flatMap(s=>s.weaknesses.errors).every(e=>e.realization));
  assert.equal(data.summary.accuracy,r.analysis.acc.b);
  assert.equal(data.summary.weaknesses.analyzedGames,1);
  assert.equal(data.summary.weaknesses.errors,r.sides[1].weaknesses.errors.length);
@@ -375,4 +379,48 @@ test('theory only applies to an exact catalog ply and never hides a later blunde
  const withCompensation=assessPosition({...args,lines:[['g1f3',50],['f2f4',10]]});
  assert.equal(withCompensation.materialContext.compensated,true);
  assert.notEqual(withCompensation.cause,'giveaway');
+});
+
+import {measure,comparison,enrich} from './realization.js';
+import {chance} from './weaknesses.js';
+const lost={ply:0,loss:chance(0)-chance(-200),weight:2,allocations:[{cause:'unknown',group:'unknown',fraction:1}]};
+function played(cp){
+ return {moves:cp.slice(1).map(()=> 'a2a3'),analysis:{whiteCp:cp}};
+}
+test('reply realization uses both perspectives and five experimental factors',()=>{
+ for(const [end,factor] of [[-200,1],[-150,.8],[-90,.6],[0,.15],[200,.15]]){
+   assert.equal(measure(played([0,-200,end]),lost).factor,factor);
+   assert.equal(measure(played([30,0,200,-end]),{...lost,ply:1}).factor,factor);
+ }
+ const r=measure(played([0,-200,-150,-150,-110,-110,0]),lost);
+ assert.equal(r.factor,.3);assert.equal(r.trace.length,3);
+ assert.equal(r.practicalWeight,.6);
+});
+test('no discount for missing replies, best move drift or own improvement',()=>{
+ for(const cp of [[0,-200],[0,-200,null]]){
+   const r=measure(played(cp),lost);
+   assert.equal(r.status,'unobserved');assert.equal(r.retained,null);assert.equal(r.factor,1);
+ }
+ const g=played([0,-200,0]);g.analysis.best=['other','a2a3'];
+ assert.equal(measure(g,lost).factor,1);
+ assert.equal(measure(played([0,-200,-200,0,0]),lost).factor,1);
+ g.analysis.best=[];g.analysis.mpv=[[],[['a2a3',200]]];
+ assert.equal(measure(g,lost).factor,1);
+});
+test('reply window stops at next own error or after three replies',()=>{
+ const g=played([0,-200,-200,-200,-200,-200,-200,-200,0]);
+ const r=measure(g,lost);assert.equal(r.trace.length,3);assert.equal(r.factor,1);
+ const earlier=measure(played([0,-200,-200,-300,0]),lost,2);
+ assert.equal(earlier.stop,'nextError');assert.equal(earlier.factor,1);
+});
+test('comparison preserves original weights, fractions, and excludes unobserved from rates',()=>{
+ const row={errors:[{...lost,allocations:[{cause:'unknown',group:'unknown',fraction:.8},{cause:'queen',group:'opening',fraction:.2}]},{...lost,ply:2}]};
+ const enriched=enrich(played([0,-200,0,-200]),row);
+ assert.equal(row.errors[0].realization,undefined);
+ const {groups,causes,total}=comparison([enriched]);
+ assert.equal(total.observed,1);assert.equal(total.returnRate,1);
+ assert.equal(total.objectiveWeight,4);assert.equal(total.practicalWeight,2.3);
+ assert.equal(groups.opening.practicalWeight,.06);
+ assert.equal(causes.unknown.objectiveWeight,3.6);
+ assert.equal(comparison([]).total.returnRate,null);
 });

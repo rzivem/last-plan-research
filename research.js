@@ -1,9 +1,9 @@
-import {replaceScore,replay,emptyAnalysis,appendScore,finishGame,summary,opponentSummary,exportStudy} from './research-core.js?v=8';
+import {replaceScore,replay,emptyAnalysis,appendScore,finishGame,summary,opponentSummary,exportStudy} from './research-core.js?v=9';
 import {deepTargets,readyBook,stopEngine,releaseEngine,evaluate} from './research-engine.js?v=4';
 import {openingCatalog} from './openings.js?v=3';
-import {GROUPS,CAUSES} from './weaknesses.js?v=6';
-import {readFiles,batchRuns,nextIndex,reportsZip} from './research-batch.js?v=3';
-import {bandCounts,splitBands,sample,newStudy,collect,fromCollection,exportCollection} from './research-sample.js?v=8';
+import {GROUPS,CAUSES} from './weaknesses.js?v=7';
+import {readFiles,batchRuns,nextIndex,reportsZip} from './research-batch.js?v=4';
+import {bandCounts,splitBands,sample,newStudy,collect,fromCollection,exportCollection} from './research-sample.js?v=9';
 const $=id=>document.getElementById(id),status=s=>$('status').textContent=s;
 const result=req=>new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error);});
 let counts=[],preparing=false;
@@ -74,6 +74,19 @@ function draw(){
     line(run.target?'Ошибки игрока':'Ошибки обеих сторон',s.weaknesses.errors);
     const w=s.weaknesses,unknown=w.groups.unknown;
     line('Без объяснения',unknown.errors+' / '+w.errors);
+    const {total,groups}=s.realization;
+    const practical=document.createElement('details'),title=document.createElement('summary');
+    title.textContent='Реализация ошибок · эксперимент';practical.append(title);
+    const pct=v=>v==null?'—':(100*v).toFixed(1)+'%';
+    line('Есть ответ соперника',total.observed+' / '+total.errors,practical);
+    line('Вернулось ≥90% потери сразу',total.statuses.immediate||0,practical);
+    line('Вернулось ≥90% на 2–3-м ответе',total.statuses.returned||0,practical);
+    line('Вес до и после поправки',total.objectiveWeight.toFixed(1)+' → '+total.practicalWeight.toFixed(1),practical);
+    const note=document.createElement('small');
+    note.textContent='Доля веса каждой группы до и после поправки. Учитываем до трёх ответов соперника. Без ответа вес сохраняется.';practical.append(note);
+    for(const [key,b] of Object.entries(groups).sort((a,b)=>b[1].practicalWeight-a[1].practicalWeight))
+      line(GROUPS[key],pct(b.objectiveShare)+' → '+pct(b.practicalShare),practical);
+    box.append(practical);
     if(w.episodes<w.errors)line('Эпизодов с учётом повторов',w.episodes);
     const audit=document.createElement('details'),head=document.createElement('summary');
     head.textContent='Распознавание по стадиям и причинам';audit.append(head);
