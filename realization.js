@@ -1,7 +1,8 @@
-import {chance} from './weaknesses.js?v=7';
+import {chance} from './weaknesses.js?v=8';
 
 export const experiment={
-  version:1,maxReplies:3,weights:{full:1,mostly:.8,partial:.6,returned:.3,immediate:.15,unobserved:1},
+  version:2,maxReplies:3,weights:{full:1,mostly:.9,partial:.7,returned:.4,immediate:.4,unobserved:1},
+  calibration:'Exploratory 350 Chess.com 10+0 games, ratings 600–1299. Weighted remaining loss at ply+9 relative to full, rounded and pooled for returns. No outcome prediction.',
   thresholds:[.9,.6,.1],
   method:'Estimated fraction of original loss retained after up to three actual opponent replies. Only reply losses count toward recovery, capped by observed return toward pre-error evaluation. Stop before next own error. Shares are proxies, not game outcomes. Unobserved keeps original weight and is excluded from rates. Category weights follow original allocations. Rates use observed incidents.'
 };
@@ -29,11 +30,11 @@ export function measure(g,e,nextError=Infinity){
   const status=!trace.length?'unobserved':retained>=full?'full':retained>=mostly?'mostly':
     retained>partial?'partial':trace.length===1?'immediate':'returned';
   const factor=experiment.weights[status];
-  return {status,stop,trace,retained:trace.length?retained:null,factor,objectiveWeight:e.weight,practicalWeight:e.weight*factor};
+  return {version:experiment.version,status,stop,trace,retained:trace.length?retained:null,factor,objectiveWeight:e.weight,practicalWeight:e.weight*factor};
 }
 
 export function enrich(g,row){
-  if(row.errors.every(e=>e.realization))return row;
+  if(row.errors.every(e=>e.realization?.version===experiment.version))return row;
   return {...row,errors:row.errors.map((e,k)=>({...e,realization:measure(g,e,row.errors[k+1]?.ply)}))};
 }
 

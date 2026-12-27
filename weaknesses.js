@@ -8,7 +8,7 @@ import {see,VAL} from './style-v4.js?v=4';
 import {openingLine,phaseOf} from './openings.js?v=3';
 
 import {researchCause,variation} from './research-tactics.js?v=2';
-export const WEAKNESS_VERSION=5;
+export const WEAKNESS_VERSION=6;
 export const GROUPS={
   awareness:'Тактическая внимательность',tactics:'Реализация тактики',
   opening:'Дебют и развитие',king:'Безопасность короля',pawns:'Пешечная структура',
@@ -61,6 +61,8 @@ export const CAUSES={
   passedAdvance:['ending','Допущенное продвижение проходной','28.37'],
   missedAdvance:['ending','Упущенное продвижение проходной','28.38'],
   kingEntry:['ending','Вторжение короля к пешке','28.39'],
+  pawnLine:['material','Потеря пешки в варианте движка','28.42'],
+  missedPawnLine:['tactics','Упущенный выигрыш пешки в варианте','28.43'],
   unknown:['unknown','Причина не установлена']
 };
 export const chance=x=>100/(1+Math.exp(-.00368208*Math.max(-1000,Math.min(1000,x))));
@@ -226,7 +228,10 @@ export function assessPosition({fen,played,best,reply,cp,after,lines,ply=0,previ
   if(answer&&enemy.has('14.3'))return result('outpost','reply');
   if(localLoss&&!compensated)return result('giveaway','reply');
   const extra=explain();
-  return extra?attributed(extra):result('unknown','context');
+  if(extra)return attributed(extra);
+  const fallback=lineEvidence({fen,played,best,reply,cp,value,loss,lines,bestLine,replyLine});
+  if(fallback?.cause)return attributed(fallback);
+  return {...result('unknown','context'),...fallback};
 }
 
 function validate(c,a,i){
@@ -297,7 +302,7 @@ export function summarizeWeaknesses(results){
   report.unresolvedByPhase=Object.fromEntries(['open','mid','end'].map(k=>[k,{errors:0,weight:0,unresolved:0,unresolvedWeight:0}]));
   report.episodes=0;report.recurring=[];
   for(const r of results){
-    if(!r||![1,2,3,4,WEAKNESS_VERSION].includes(r.version)){report.skipped++;continue;}
+    if(!r||![1,2,3,4,5,WEAKNESS_VERSION].includes(r.version)){report.skipped++;continue;}
     if(r.version<WEAKNESS_VERSION)report.legacyGames++;
     report.analyzedGames++;report.decisions+=r.decisions;
     for(const [k,n] of Object.entries(r.counts)){
@@ -355,4 +360,30 @@ export async function analyzeWeaknesses(games,options={}){
     onProgress(results.length,games.length);
   }
   return active()?{results,summary:summarizeWeaknesses(results)}:null;
+}
+
+// A large gap is useful for review, but cannot establish a tactical cause.
+export function lineEvidence({fen,played,best,reply,cp,value,loss,lines,bestLine,replyLine}){
+  if(loss<5||!reply||best===played)return null;
+  if(bestLine&&replyLine){
+    const c=new Chess(fen),m=play(c,played);
+    const good=variation(fen,bestLine,best),bad=variation(c.fen(),replyLine,reply);
+    if(good?.settled&&bad?.settled&&!m.promotion){
+      const net=(VAL[m.captured]||0)-bad.balance;
+      const clean=v=>v.moves.every(x=>!x.promotion&&(!x.captured||x.captured==='p'));
+      if(clean(good)&&clean(bad)&&(!m.captured||m.captured==='p')){
+        const facts={better:good.balance,actual:net,bestLine,replyLine};
+        if(net===-1&&good.balance===0&&value<=-80&&bad.moves.some((x,i)=>!(i%2)&&x.captured))
+          return {cause:'pawnLine',source:'reply',facts};
+        if(good.balance===1&&net===0&&cp>=80&&good.moves.some((x,i)=>!(i%2)&&x.captured))
+          return {cause:'missedPawnLine',source:'best',facts};
+      }
+    }
+  }
+  if(lines?.length>=3&&lines[0][0]===best){
+    const second=Math.max(...lines.slice(1).map(x=>x[1]));
+    if(cp>=-50&&cp<=80&&second<=-150&&value<=-150)return {critical:'defense'};
+    if(cp>=180&&second<=50&&value<=50)return {critical:'advantage'};
+  }
+  return null;
 }

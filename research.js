@@ -1,9 +1,10 @@
-import {replaceScore,replay,emptyAnalysis,appendScore,finishGame,summary,opponentSummary,exportStudy} from './research-core.js?v=9';
+import {families} from './priorities.js?v=1';
+import {replaceScore,replay,emptyAnalysis,appendScore,finishGame,summary,opponentSummary,exportStudy} from './research-core.js?v=10';
 import {deepTargets,readyBook,stopEngine,releaseEngine,evaluate} from './research-engine.js?v=4';
 import {openingCatalog} from './openings.js?v=3';
-import {GROUPS,CAUSES} from './weaknesses.js?v=7';
-import {readFiles,batchRuns,nextIndex,reportsZip} from './research-batch.js?v=4';
-import {bandCounts,splitBands,sample,newStudy,collect,fromCollection,exportCollection} from './research-sample.js?v=9';
+import {GROUPS,CAUSES} from './weaknesses.js?v=8';
+import {readFiles,batchRuns,nextIndex,reportsZip} from './research-batch.js?v=5';
+import {bandCounts,splitBands,sample,newStudy,collect,fromCollection,exportCollection} from './research-sample.js?v=10';
 const $=id=>document.getElementById(id),status=s=>$('status').textContent=s;
 const result=req=>new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error);});
 let counts=[],preparing=false;
@@ -86,6 +87,15 @@ function draw(){
     note.textContent='Доля веса каждой группы до и после поправки. Учитываем до трёх ответов соперника. Без ответа вес сохраняется.';practical.append(note);
     for(const [key,b] of Object.entries(groups).sort((a,b)=>b[1].practicalWeight-a[1].practicalWeight))
       line(GROUPS[key],pct(b.objectiveShare)+' → '+pct(b.practicalShare),practical);
+    const merged=document.createElement('small');
+    merged.textContent='Практический вес на 100 решений · до 4 баллов на группу за партию';practical.append(merged);
+    for(const [k,v] of Object.entries(s.training.rates))line(families[k],v?.toFixed(2)??'—',practical);
+    line('Критические позиции без установленной причины',s.training.critical.defense+s.training.critical.advantage,practical);
+    if(s.player){
+      for(const p of s.player.priorities.slice(0,3))line(p.label,p.games+' / '+s.player.games,practical);
+      const b=s.player.benchmark;
+      if(s.player.reason==='focus')line('Ориентир '+(b.band+100)+' · '+b.focus.label,b.observed.toFixed(2)+' → '+b.next.toFixed(2),practical);
+    }
     box.append(practical);
     if(w.episodes<w.errors)line('Эпизодов с учётом повторов',w.episodes);
     const audit=document.createElement('details'),head=document.createElement('summary');

@@ -1,7 +1,8 @@
-import {experiment,enrich,comparison} from "./realization.js?v=1";
+import {scores,personal,reference,families} from './priorities.js?v=1';
+import {experiment,enrich,comparison} from "./realization.js?v=2";
 import {recurrence} from './recurrence.js?v=2';
 import {Chess} from './vendor/chess.js';
-import {scanWeaknesses,summarizeWeaknesses,GROUPS,CAUSES} from './weaknesses.js?v=7';
+import {scanWeaknesses,summarizeWeaknesses,GROUPS,CAUSES} from './weaknesses.js?v=8';
 import {neutralReview} from './neutral.js?v=5';
 import {phaseOf,openingLine} from './openings.js?v=3';
 import {prepare,playerTraits} from './style-v4.js?v=4';
@@ -109,7 +110,7 @@ function aggregate(observations){
   }
   return {games:new Set(observations.map(([g])=>g.id)).size,players:players.size,
     accuracy:acc.length?acc.reduce((s,v)=>s+v,0)/acc.length:null,results,
-    motifs,grades,realization:comparison(rows),weaknesses:summarizeWeaknesses(rows)};
+    motifs,grades,training:scores(rows),realization:comparison(rows),weaknesses:summarizeWeaknesses(rows)};
 }
 function sideOf(g,target){
   const i=g.players.findIndex(p=>p.name===target);
@@ -120,7 +121,10 @@ export function summary(games,target=null){
   const observations=games.flatMap(g=>target?[[g,sideOf(g,target)]]:[[g,0],[g,1]]);
   const repeated=target?repeats(observations.map(([g,i])=>g.sides[i].weaknesses)):[];
   const totals=aggregate(observations);
-  return {...totals,target,repeated,
+  const player=target?personal(observations.map(([g,i])=>({id:g.id,date:g.date,
+    row:enrich(g,g.sides[i].weaknesses),rating:g.players[i].rating,
+    eligible:g.mode==='rapid'&&/^600(?:\+0)?$/.test(String(g.clock))}))):null;
+  return {...totals,target,repeated,player,
     recurrence:target?recurrence(observations,repeated,ratingBand,totals.weaknesses.recurring):null};
 }
 export function ratingBand(rating){
@@ -145,10 +149,10 @@ export function opponentSummary(games,target){
 }
 export function exportStudy(run,games){
   games=games.map(g=>({...g,sides:g.sides.map(s=>({...s,weaknesses:enrich(g,s.weaknesses)}))}));
-  return {schema:'last-plan.research.v8',createdAt:run.started,exportedAt:Date.now(),parameters:run.options,
+  return {schema:'last-plan.research.v9',createdAt:run.started,exportedAt:Date.now(),parameters:run.options,
     sample:{frozen:!!run.frozen,sourceId:run.sourceId||null,target:run.target||null,method:run.frozen?"Fixed saved sample. No new search.":run.options.single?'Single account, target rating only. Latest qualifying games first, minimum elapsed time between game ends. Random search favors active accounts.':'Random public player lists or supplied seeds, shuffled recent monthly archives and opponents; both ratings inclusive; unique rated standard games, min 2 plies. Not a uniform Chess.com sample.',
     archives:run.archives,lists:run.lists,accountsChecked:run.checked.length,requests:run.requests,completed:games.length,requested:run.options.count},
-    conventions:{realization:experiment,recurrence:'Primary causes in distinct games. Early/late by date. Peer comparison limited to same rating band opponents in matched games. gameShare95 is a descriptive Wilson interval across games. Rates use measured opportunities only.',pv:'Best Stockfish line per position in UCI, up to 7 plies. Before and after lines are independent. Null for older or terminal positions.',detector:'Weaknesses v5. Original scores unchanged. v1 endError counts as unresolved. Episodes are supplementary.',engine:'Stockfish 19 lite single, MultiPV 5, depth and time limits per position',refined:'Positions rechecked with deep limits, zero based; depth records achieved depth',whiteCp:'white POV',mpv:'side to move, first move and score',ply:'zero-based',events:'neutral detector IDs per ply',weaknesses:run.target?'Summary only for target. Repeated primary causes in distinct games. Raw games include both sides. Opponents is a separate convenience sample, grouped by own rating at game time and exact control.':'Both colors. One loss per decision, allocated fractions. Conditional rates use measured opportunities. Game count in weakness summary counts player-games.',style:'Individual game, no Maia. Sparse axes may be null.',groups:GROUPS,causes:CAUSES},
+    conventions:{reference,families,realization:experiment,recurrence:'Primary causes in distinct games. Early/late by date. Peer comparison limited to same rating band opponents in matched games. gameShare95 is a descriptive Wilson interval across games. Rates use measured opportunities only.',pv:'Best Stockfish line per position in UCI, up to 7 plies. Before and after lines are independent. Null for older or terminal positions.',detector:'Weaknesses v6. Original scores unchanged. v1 endError counts as unresolved. Episodes are supplementary.',engine:'Stockfish 19 lite single, MultiPV 5, depth and time limits per position',refined:'Positions rechecked with deep limits, zero based; depth records achieved depth',whiteCp:'white POV',mpv:'side to move, first move and score',ply:'zero-based',events:'neutral detector IDs per ply',weaknesses:run.target?'Summary only for target. Repeated primary causes in distinct games. Raw games include both sides. Opponents is a separate convenience sample, grouped by own rating at game time and exact control.':'Both colors. One loss per decision, allocated fractions. Conditional rates use measured opportunities. Game count in weakness summary counts player-games.',style:'Individual game, no Maia. Sparse axes may be null.',groups:GROUPS,causes:CAUSES},
     summary:summary(games,run.target),opponents:opponentSummary(games,run.target),games};
 }
 

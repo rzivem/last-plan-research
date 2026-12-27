@@ -74,7 +74,7 @@ test('summary and JSON isolate target and preserve both raw colors',async()=>{
  [0,0,0,0,0,900,0].forEach((cp,i)=>appendScore(a,{cp,best:best[i],mpv:[[best[i],cp]]},i));
  const r=await finishGame(g,a,replay(g),null);
  const data=exportStudy({...newStudy(single),target:'testa'},[r]);
- assert.equal(data.schema,"last-plan.research.v8");
+ assert.equal(data.schema,"last-plan.research.v9");
  assert.equal(data.summary.realization.total.objectiveWeight,data.summary.weaknesses.totalWeight);
  assert.equal(data.opponents.realization.total.errors,data.opponents.weaknesses.errors);
  assert.ok(data.games[0].sides.flatMap(s=>s.weaknesses.errors).every(e=>e.realization));
@@ -388,13 +388,13 @@ function played(cp){
  return {moves:cp.slice(1).map(()=> 'a2a3'),analysis:{whiteCp:cp}};
 }
 test('reply realization uses both perspectives and five experimental factors',()=>{
- for(const [end,factor] of [[-200,1],[-150,.8],[-90,.6],[0,.15],[200,.15]]){
+ for(const [end,factor] of [[-200,1],[-150,.9],[-90,.7],[0,.4],[200,.4]]){
    assert.equal(measure(played([0,-200,end]),lost).factor,factor);
    assert.equal(measure(played([30,0,200,-end]),{...lost,ply:1}).factor,factor);
  }
  const r=measure(played([0,-200,-150,-150,-110,-110,0]),lost);
- assert.equal(r.factor,.3);assert.equal(r.trace.length,3);
- assert.equal(r.practicalWeight,.6);
+ assert.equal(r.factor,.4);assert.equal(r.trace.length,3);
+ assert.equal(r.practicalWeight,.8);
 });
 test('no discount for missing replies, best move drift or own improvement',()=>{
  for(const cp of [[0,-200],[0,-200,null]]){
@@ -419,8 +419,58 @@ test('comparison preserves original weights, fractions, and excludes unobserved 
  assert.equal(row.errors[0].realization,undefined);
  const {groups,causes,total}=comparison([enriched]);
  assert.equal(total.observed,1);assert.equal(total.returnRate,1);
- assert.equal(total.objectiveWeight,4);assert.equal(total.practicalWeight,2.3);
- assert.equal(groups.opening.practicalWeight,.06);
+ assert.equal(total.objectiveWeight,4);assert.equal(total.practicalWeight,2.8);
+ assert.ok(Math.abs(groups.opening.practicalWeight-.16)<1e-8);
  assert.equal(causes.unknown.objectiveWeight,3.6);
  assert.equal(comparison([]).total.returnRate,null);
+});
+
+import {personal,scores} from './priorities.js';
+import {lineEvidence} from './weaknesses.js';
+const trainingEntry=(id,hit=true)=>({id,date:id,rating:883,eligible:true,row:{decisions:20,errors:hit?
+  [2,6,10].map(ply=>({ply,cause:'fork',group:'awareness',realization:{practicalWeight:6}})):[]}});
+test('repeats are per game, bounded and require recent evidence',()=>{
+ const rows=Array.from({length:20},(_,i)=>trainingEntry(i,i<3));
+ assert.equal(personal(rows).priorities.length,0);
+ rows.push(trainingEntry(21),trainingEntry(21),trainingEntry(22),trainingEntry(23));
+ const p=personal(rows);
+ assert.equal(p.games,20);assert.equal(p.priorities[0].games,3);
+ assert.equal(p.priorities[0].support,'emerging');
+ assert.equal(scores([rows[0].row]).rates.awareness,20);
+});
+test('only comparable games qualify for next-band guidance',()=>{
+ const list=Array.from({length:12},(_,i)=>trainingEntry(i));
+ const p=personal(list);assert.equal(p.reason,'focus');assert.equal(p.benchmark.focus.games,12);
+ assert.ok(p.benchmark.next<p.benchmark.current);
+ assert.equal(personal(list,1300).reason,'outside');
+ assert.equal(personal(list.map(x=>({...x,rating:1234}))).reason,'upperBound');
+ assert.equal(personal(list.slice(0,9)).reason,'sample');
+ assert.equal(personal(list.map(x=>({...x,eligible:false}))).benchmark,null);
+ assert.equal(personal(list.map(x=>({...x,row:{...x.row,errors:[]}}))).reason,'within');
+});
+test('unknowns and theory do not become training targets',()=>{
+ const rows=Array.from({length:12},(_,i)=>trainingEntry(i));
+ for(const {row} of rows)for(const e of row.errors)e.group=e.ply===2?'theory':'unknown';
+ assert.equal(personal(rows).priorities.length,0);
+ assert.equal(scores(rows.map(x=>x.row)).rates.awareness,0);
+});
+test('critical context needs alternatives and is not a causal attribution',()=>{
+ const args={cp:0,value:-190,loss:16,played:'d2d3',best:'e2e4',reply:'e7e5',lines:[['e2e4',0],['d2d3',-190],['b2b3',-200]]};
+ assert.deepEqual(lineEvidence(args),{critical:'defense'});
+ assert.equal(lineEvidence({...args,lines:args.lines.slice(0,2)}),null);
+ assert.equal(lineEvidence({...args,lines:[...args.lines,['a2a3',-5]]}),null);
+});
+test('v1 practical factors are recalculated on a saved report',()=>{
+ const row={errors:[{...lost,realization:{factor:.15}}]};
+ const r=enrich(played([0,-200,0]),row);
+ assert.equal(r.errors[0].realization.factor,.4);
+ assert.equal(row.errors[0].realization.factor,.15);
+});
+test('pawn material evidence needs two settled and legal engine continuations',()=>{
+ const p={fen:'7k/7r/8/4p3/8/8/8/K3R3 w - - 0 1',played:'e1b1',best:'e1e5',reply:'h7h6',cp:100,value:0,loss:9,
+  lines:[['e1e5',100]],bestLine:['e1e5','h7h6','e5a5','h8g7'],replyLine:['h7h6','b1b2','h8g8','b2b3','h6h7']};
+ assert.equal(lineEvidence(p)?.cause,'missedPawnLine');
+ assert.equal(lineEvidence({...p,replyLine:null}),null);
+ assert.equal(lineEvidence({...p,bestLine:['e1e5','h7h6']}),null);
+ assert.equal(lineEvidence({...p,bestLine:['e1e5','a1a2','e5a5','h8g7']}),null);
 });
