@@ -1,3 +1,4 @@
+import {seriesStats,purpose} from './research-window.js?v=1';
 import {inspectGame,compareVersions} from './detector-v7.js?v=1';
 import {scores,personal,reference,families} from './priorities.js?v=2';
 import {experiment,enrich,comparison} from "./realization.js?v=2";
@@ -153,7 +154,7 @@ export function opponentSummary(games,target){
 export function exportStudy(run,games){
   games=games.map(g=>({...g,sides:g.sides.map(s=>({...s,weaknesses:enrich(g,s.weaknesses)}))}));
   return {schema:'last-plan.research.v10',comparison:compareVersions(games,run.target),reusedAnalysis:!!run.reuse,createdAt:run.started,exportedAt:Date.now(),parameters:run.options,
-    sample:{frozen:!!run.frozen,sourceId:run.sourceId||null,target:run.target||null,method:run.frozen?"Fixed saved sample. No new search.":run.options.single?'Single account, target rating only. Latest qualifying games first, minimum elapsed time between game ends. Random search favors active accounts.':'Random public player lists or supplied seeds, shuffled recent monthly archives and opponents; both ratings inclusive; unique rated standard games, min 2 plies. Not a uniform Chess.com sample.',
+    sample:{purpose:purpose(run.target),series:seriesStats(games,run.target),frozen:!!run.frozen,sourceId:run.sourceId||null,target:run.target||null,method:run.target&&run.options.days?'Complete series within the anchored UTC window, bounded gaps between game ends, target rating only. Active player sample.':run.frozen?"Fixed saved sample. No new search.":run.options.single?'Single account, target rating only. Latest qualifying games first, minimum elapsed time between game ends. Random search favors active accounts.':'Random public player lists or supplied seeds, shuffled recent monthly archives and opponents; both ratings inclusive; unique rated standard games, min 2 plies. Not a uniform Chess.com sample.',
     archives:run.archives,lists:run.lists,accountsChecked:run.checked.length,requests:run.requests,completed:games.length,requested:run.options.count},
     conventions:{v7:{version:7,baseline:'v6 unchanged. Only covered games in comparison. Per-ply evidence: games[].v7.sides[].errors[].',
       variants:{'v7-A':'stable delta >=2, loss >=5 pp','v7-B':'A or stable delta 1, loss >=10 pp','v7-C':'A with stable 2/4/6, both PV >=4 and aligned score (lost <= -80 or missed >=80 cp)'},

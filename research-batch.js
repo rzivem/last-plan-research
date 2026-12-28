@@ -1,4 +1,4 @@
-import {importCollection,fromCollection} from './research-sample.js?v=13';
+import {importCollection,fromCollection} from './research-sample.js?v=14';
 
 export async function readFiles(files,progress=()=>{}){
   const sources=[];

@@ -1,5 +1,7 @@
+import {seriesSample} from './research-series.js?v=1';
+import {seriesStats,purpose} from './research-window.js?v=1';
 import {Chess} from './vendor/chess.js';
-import {ratingBand,mix,userList,sources,pickGames,eligible,parseGame,gameKey} from './research-core.js?v=12';
+import {ratingBand,mix,userList,sources,pickGames,eligible,parseGame,gameKey} from './research-core.js?v=13';
 
 export function newStudy(options){
   return {id:crypto.randomUUID(),started:Date.now(),options,checked:[],requests:0,archives:0,lists:[],
@@ -12,6 +14,7 @@ async function claim(run,candidates,patchFor,save,history){
 }
 export async function sample(run,games,request,save,history=null){
   const excluded=history?await history.seen():new Set();
+  if(run.options.days&&!run.frozen)return seriesSample(run,request,save,history,excluded);
   if(run.options.single)return singleSample(run,request,save,history,excluded);
   const o=run.options,counts=Object.create(null),seen=excluded,manual=o.names.length>0;
   for(const g of games){
@@ -160,7 +163,7 @@ export function fromCollection(run,depth){
     pending:run.collection.slice(),archives:run.archives,lists:run.lists,checked:run.checked,requests:run.requests};
 }
 export function exportCollection(run){
-  return {schema:'last-plan.collection.v1',parameters:run.options,sample:{target:run.target||null},
+  return {schema:'last-plan.collection.v1',parameters:run.options,sample:{target:run.target||null,purpose:purpose(run.target),series:seriesStats(run.collection,run.target)},
     createdAt:run.started,games:run.collection};
 }
 export function importCollection(data){
@@ -194,6 +197,10 @@ export function importCollection(data){
       resultRaw:g.resultRaw,termination:String(g.termination||''),moves:g.moves,san};
   });
   const options={lo,hi,mode,clock,single,hours,label:String(label||mode).slice(0,120),names:[],count:collection.length};
+  if(target&&data.parameters.days&&Number.isInteger(data.parameters.days)&&Number.isInteger(data.parameters.maxHours)){
+    const {days,maxHours,anchor}=data.parameters;
+    Object.assign(options,{days,maxHours,each:collection.length,anchor});
+  }
   return {...newStudy(options),target,collection,imported:true};
 }
 

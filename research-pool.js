@@ -1,3 +1,4 @@
+import {calibrate,liveMeter} from './research-reference.js?v=1';
 import {evaluate,retire} from './research-engine.js?v=5';
 import {speedMeter} from './research-speed.js?v=1';
 
@@ -85,13 +86,15 @@ export function createPool(speed,active,search=evaluate,close=retire,now=()=>per
   }
   const slots=Array.from({length:width},(_,id)=>({id,busy:0,start:null,rest:0}));
   const running=new Map(),refs=new Map();
-  let first=null,calibration=null,reading,clock=0,stamp=null,n=0,warm=false;
+  let first=null,reading,clock=0,stamp=null;
+  const measure=liveMeter(refs,stats.speed);
+  const prepare=(configs,report)=>calibrate(configs,search,now,active,report,refs);
   function usage(s){
     const t=now();
     return first===null?0:Math.min(1,(s.busy+(s.start===null?0:t-s.start))/Math.max(1,t-first));
   }
   function canStart(s){
-    return !s.id||(!calibration&&now()>=Math.max(s.rest,coolUntil));
+    return !s.id||(now()>=Math.max(s.rest,coolUntil));
   }
   async function compute(s,fen,limits){
     const config=limits.d+' '+limits.t,key=config+' '+fen;
@@ -102,16 +105,6 @@ export function createPool(speed,active,search=evaluate,close=retire,now=()=>per
     }
     const task=async()=>{
       const start=now();first??=start;
-      let ref=refs.get(config);
-      // A single short calibration per limit pair, only when the primary
-      // actually reaches that stage. Never block for a secondary worker.
-      if(!ref){
-        ref={count:0,sum:0,completed:0,elapsed:0,target:limits.t>=500?2:4};
-        refs.set(config,ref);
-      }
-      const calibrate=width>1&&!s.id&&ref.count<ref.target;
-      if(!s.id)calibration=calibrate?config:null;
-      const solo=calibrate&&slots.every(o=>o.start===null);
       if(stamp===null)stamp=start;
       s.start=start;
       let r;
@@ -130,17 +123,7 @@ export function createPool(speed,active,search=evaluate,close=retire,now=()=>per
       if(!r.terminal){
         if(s.id===1&&stats.speed===1.5)s.rest=now()+Math.min(elapsed,limits.t);
         if(!s.id)monitor(r,limits);
-        if(solo&&warm&&elapsed>0){
-          ref.sum+=elapsed;ref.count++;
-          if(ref.count===ref.target&&calibration===config)calibration=null;
-        }
-        warm=true;
-        const total=clock+(stamp===null?0:now()-stamp);
-        n++;ref.completed++;ref.elapsed+=elapsed;
-        let work=0;
-        for(const m of refs.values())work+=m.count?m.completed*m.sum/m.count:m.elapsed;
-        reading={rate:total>0?n*1000/total:null,calibrating:!!calibration,
-          factor:width===1?1:calibration||total<=0?null:work/total};
+        reading=measure(limits,clock+(stamp===null?0:now()-stamp));
       }
       if(cache.size>=4096)cache.delete(cache.keys().next().value);
       cache.set(key,r);return r;
@@ -148,5 +131,5 @@ export function createPool(speed,active,search=evaluate,close=retire,now=()=>per
     const pending=task();running.set(key,pending);
     try{return await pending;}finally{running.delete(key);}
   }
-  return {pass,stats,slots,compute,usage,canStart,restMs:s=>Math.max(0,s.rest-now()),get rate(){return reading??meter.reading;},get cooling(){return now()<coolUntil;}};
+  return {pass,prepare,stats,slots,compute,usage,canStart,restMs:s=>Math.max(0,s.rest-now()),get rate(){return reading??meter.reading;},get cooling(){return now()<coolUntil;}};
 }
