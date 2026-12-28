@@ -1,4 +1,4 @@
-import {eligible,parseGame,gameKey,mix,sources,userList} from './research-core.js?v=13';
+import {eligible,parseGame,gameKey,mix,sources,userList} from './research-core.js?v=14';
 const hour=3600000,day=24*hour;
 export function validateWindow(o){
   if(!(Number.isInteger(o.days)&&o.days>=1&&o.days<=365&&Number.isInteger(o.maxHours)&&o.maxHours>0&&o.maxHours>=o.hours))

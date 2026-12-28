@@ -1,4 +1,4 @@
-import {importCollection,fromCollection} from './research-sample.js?v=14';
+import {importCollection,fromCollection} from './research-sample.js?v=15';
 
 export async function readFiles(files,progress=()=>{}){
   const sources=[];
@@ -75,7 +75,7 @@ export async function reportsZip(batch,getReport,suffix='report'){
 
 // ZIP32, no disk extraction. Check declared sizes before inflating and enforce
 // them on the stream too. A malformed queue must not be partially installed.
-const limit=100*1024*1024;
+const limit=240*1024*1024;
 async function inflate(bytes,size){
   let stream;
   try{stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));}
@@ -92,10 +92,10 @@ async function inflate(bytes,size){
   return out;
 }
 async function* documents(file,budget){
-  if(file.size>limit)throw Error('Файл больше 100 МБ.');
+  if(file.size>limit)throw Error('Файл больше 240 МБ.');
   const reserve=size=>{
     if(size>limit||(budget.bytes+=size)>limit||++budget.count>200)
-      throw Error('Выбери до 200 отчётов общим размером до 100 МБ после распаковки.');
+      throw Error('Выбери до 200 отчётов общим размером до 240 МБ после распаковки.');
   };
   if(!/\.zip$/i.test(file.name)){
     reserve(file.size);yield [file.name,await file.text()];return;
@@ -139,7 +139,7 @@ export async function savedRuns(files,progress=()=>{}){
         label=name;progress(name,runs.length+1);
         await new Promise(resolve=>setTimeout(resolve,0));
         const data=JSON.parse(text.replace(/^\uFEFF/,''));
-        if(!/^last-plan\.research\.v(?:[2-9]|10)$/.test(data?.schema))
+        if(!/^last-plan\.research\.v(?:[2-9]|1[01])$/.test(data?.schema))
           throw Error('Для пересчёта нужен отчёт исследования с оценками Stockfish. Для исходных партий выбери обычный анализ.');
         const src=importCollection(data),r=fromCollection(src,{smart:false});
         r.reuse=true;r.fileName=name;r.options.sourceSchema=data.schema;
@@ -152,7 +152,7 @@ export async function savedRuns(files,progress=()=>{}){
               (l.length?l[0][0]!==a.best[j]||l[0][1]!==a.whiteCp[j]*(j%2?-1:1):a.best[j]!=null))||
              (a.pv!=null&&(!Array.isArray(a.pv)||a.pv.length!==n||a.pv.some(l=>l!=null&&(!Array.isArray(l)||l.length>7||l.some(u=>typeof u!=='string'))))))
             throw Error('Неполные или некорректные оценки в партии '+(i+1)+'.');
-          g.savedAnalysis=Object.fromEntries(['v','whiteCp','best','mpv','pv','depth','milliseconds','refined','workerLoad']
+          g.savedAnalysis=Object.fromEntries(['v','whiteCp','best','mpv','pv','depth','milliseconds','refined','workerLoad','mpvDepths','engineBest','audit']
             .filter(k=>a[k]!=null).map(k=>[k,a[k]]));
         }
         runs.push(r);

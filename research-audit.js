@@ -1,0 +1,176 @@
+import {replay,replaceScore} from './research-core.js?v=14';
+
+// Time limits are ceilings, never evidence of achieved depth.
+export const limits={16:3500,18:8000,20:16000,22:30000};
+export function conflict(a,i){
+  const rows=a.mpv[i],depths=a.mpvDepths?.[i];
+  return rows.some(([u,cp],k)=>k&&cp>rows[k-1][1])||
+    new Set(rows.map(x=>x[0])).size!==rows.length||
+    !!(depths&&(depths.length!==rows.length||depths.some(d=>d!==a.depth?.[i])))||
+    !!(a.engineBest?.[i]&&a.engineBest[i]!==a.best[i]);
+}
+function evidence(game){
+  const out={};
+  for(const [j,s] of game.sides.entries()){
+    for(const [k,e] of s.weaknesses.errors.entries()){
+      const x=game.v7.sides[j].errors[k],m=x.material;
+      out[e.ply]={cause:e.cause,loss:e.loss,weight:e.weight,level:x.level,decision:x.decision.kind,
+        only:x.decision.examined>1&&x.decision.acceptable===1,shared:!!x.alternatives?.shared.length,
+        material:m&&{status:m.status,candidate:m.candidate,delta:m.delta,actual:m.actual,better:m.better,verified:m.verified}};
+    }
+  }
+  return out;
+}
+// Deterministic sampling keeps the controls identical across detector runs.
+function pick(id,list){
+  let h=2166136261;
+  for(const c of id)h=Math.imul(h^c.charCodeAt(0),16777619);
+  return list[(h>>>0)%list.length];
+}
+export function planGame(game){
+  const a=game.analysis,errors=evidence(game),known=[],clean=[],checks=[],requests=new Map();
+  const n=game.moves.length;
+  for(let i=0;i<n;i++){
+    const e=errors[i],m=e?.material,reasons=[];
+    if(conflict(a,i)||conflict(a,i+1))reasons.push('multiPV');
+    if(m?.candidate)reasons.push(e.level==='B'?'strict':'probable');
+    if(['reverse','unstable','mixed'].includes(m?.status))reasons.push(m.status);
+    if(e?.shared)reasons.push('shared');
+    if(e?.cause==='unknown'&&e.loss>=10)reasons.push('heavy');
+    if(e?.only&&e.cause==='unknown')reasons.push('only');
+    if(reasons.length)checks.push({i,reasons});
+    else if(e&&e.cause!=='unknown')known.push(i);
+    else if(!e&&a.mpv[i].length>1&&a.best[i+1])clean.push(i);
+  }
+  for(const [tag,list] of [['knownControl',known],['cleanControl',clean]])
+    if(list.length)checks.push({i:pick(game.id+tag,list),reasons:[tag]});
+  for(const x of checks){
+    x.before=errors[x.i]??null;
+    const d=x.reasons.some(r=>!['multiPV','only','knownControl','cleanControl'].includes(r))?18:16;
+    x.indices=[x.i,x.i+1].filter(i=>a.best[i]);
+    for(const i of x.indices)requests.set(i,Math.max(d,requests.get(i)||0));
+  }
+  return {checks,requests:Array.from(requests,([i,d])=>({i,d}))};
+}
+export async function planBatch(rows,analyze,progress=()=>{}){
+  const unique=new Map(),total=rows.reduce((n,r)=>n+r.pending.length,0);
+  let done=0,checks=0;
+  for(const r of rows){
+    r.audit=true;
+    for(const g of r.pending){
+      progress(++done,total);
+      const {savedAnalysis:a,...bare}=g;
+      const game=await analyze({g:bare,a});
+      const plan=g.auditPlan=planGame(game),fens=replay(g);
+      checks+=plan.checks.length;
+      for(const q of plan.requests){
+        const key=fens[q.i],list=unique.get(key)||[];
+        list.push(q);unique.set(key,list);
+      }
+    }
+  }
+  const preview={total,checks,unique:unique.size,ms:0,depths:{16:0,18:0}};
+  for(const list of unique.values()){
+    const depth=list.reduce((n,x)=>Math.max(n,x.d),0);
+    for(const q of list){q.d=depth;if(list.length>1)q.shared=true;}
+    preview.ms+=limits[depth];preview.depths[depth]++;
+  }
+  for(const r of rows)r.preview=preview;
+  return preview;
+}
+function oldScore(a,i){
+  return {whiteCp:a.whiteCp[i],best:a.best[i],mpv:a.mpv[i],depth:a.depth?.[i],pv:a.pv?.[i],
+    mpvDepths:a.mpvDepths?.[i],engineBest:a.engineBest?.[i]};
+}
+function changes(x,after,a,b){
+  const before=x.before,flags=[];
+  if(before?.cause!==after?.cause)flags.push(before&&after?'cause':before?'removed':'new');
+  if(before?.material?.candidate!==after?.material?.candidate||
+     before?.material?.status!==after?.material?.status||
+     before?.material?.delta!==after?.material?.delta)flags.push('material');
+  if(before?.only!==after?.only||before?.decision!==after?.decision)flags.push('decision');
+  if(before?.shared!==after?.shared)flags.push('shared');
+  if(Math.abs((before?.loss||0)-(after?.loss||0))>=5)flags.push('loss');
+  if(x.indices.some(i=>a.best[i]!==b.best[i]))flags.push('best');
+  if(x.indices.some(i=>Math.abs(a.whiteCp[i]-b.whiteCp[i])>=100))flags.push('evaluation');
+  if(x.indices.some(i=>a.mpv[i]?.[1]?.[0]!==b.mpv[i]?.[1]?.[0]))flags.push('alternative');
+  return flags;
+}
+function patched(w){
+  const a=structuredClone(w.a);
+  delete a.audit;
+  for(const [i,x] of Object.entries(w.results))if(x.used)replaceScore(a,x.used,+i);
+  return a;
+}
+function assess(w,game){
+  const now=evidence(game);
+  return w.plan.checks.map(x=>{
+    const after=now[x.i]??null,flags=changes(x,after,w.a,game.analysis);
+    const incomplete=!x.indices.length||x.indices.some(i=>{
+      const r=w.results[i],last=r.passes.at(-1);
+      return !r.used||r.used.depth<last.target||r.used.engineBest!==r.used.best;
+    });
+    return {...x,after,flags,outcome:incomplete?'inconclusive':flags.some(f=>!['alternative','best'].includes(f))?'changed':'stable'};
+  });
+}
+function escalate(checks){
+  const extra=new Map();
+  for(const x of checks){
+    if(!x.flags.some(f=>!['alternative','best'].includes(f)))continue;
+    const d=x.flags.some(f=>['material','evaluation','loss'].includes(f))?22:20;
+    for(const i of x.indices)extra.set(i,Math.max(d,extra.get(i)||0));
+  }
+  return Array.from(extra,([i,d])=>({i,d}));
+}
+async function pass(w,requests,ctx){
+  const {pool,check,save,progress=()=>{},cache}=ctx,fens=replay(w.g);
+  const queue=requests.filter(q=>!w.results[q.i]?.passes.some(p=>p.target===q.d));
+  let done=requests.length-queue.length,failed;
+  async function lane(slot){
+    while(!failed&&queue.length&&!slot.disabled&&pool.canStart(slot)){
+      check();
+      const q=queue.shift(),{i,d}=q,key=d+' '+fens[i];
+      progress(done,requests.length,d);
+      const r=cache.get(key)||await pool.compute(slot,fens[i],{d,t:limits[d],audit:true});
+      check();
+      if(!r){queue.push(q);return;}
+      if(q.shared)cache.set(key,r);
+      const x=w.results[i]??={original:oldScore(w.a,i),passes:[]};
+      x.passes.push({target:d,...r});
+      if(!r.terminal&&r.depth>=(x.used?.depth??w.a.depth?.[i]??0))x.used=r;
+      if(++done%4===0)await save();
+    }
+  }
+  while(queue.length){
+    await Promise.all(pool.slots.map(s=>lane(s).catch(e=>{failed??=e;})));
+    if(failed)throw failed;
+    check();
+  }
+}
+export async function auditNext(ctx){
+  const {run,analyze,check,complete,save}=ctx;
+  run.jobs??=[];
+  if(!run.jobs.length){
+    const {savedAnalysis:a,auditPlan:plan,...g}=run.pending.shift();
+    run.jobs.push({g,a,plan,results:{}});
+  }
+  const w=run.jobs[0];
+  const detect=async()=>{check();const game=await analyze({g:w.g,a:patched(w)});check();return game;};
+  let game;
+  if(!w.followup){
+    await pass(w,w.plan.requests,ctx);
+    game=await detect();
+    w.initial=assess(w,game);
+    w.followup=escalate(w.initial);
+    if(w.followup.length)await save();
+  }
+  if(w.followup.length||!game){
+    await pass(w,w.followup,ctx);
+    game=await detect();
+  }
+  const checks=assess(w,game).map((x,j)=>({...x,firstFlags:w.initial[j].flags,firstEvidence:w.initial[j].after}));
+  const positions=Object.entries(w.results).map(([i,x])=>({i:+i,original:x.original,passes:x.passes,
+    usedDepth:x.used?.depth??null}));
+  game.analysis.audit={version:1,checks,positions,workerLoad:ctx.pool.stats.speed};
+  check();await complete(w,game);
+}

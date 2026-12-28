@@ -220,9 +220,9 @@ export function metrics(moves,fens,a,phaseOf){
   const cls=classifyMoves(moves,fens,a.whiteCp,a.best,gap,a.mpv,L);
   return {gap,phase,cls,clsV:CLS_V,loss:L.map(x=>x.loss),...computeAcc(a.whiteCp,phase,moves.length,L)};
 }
-export function principalLine(fen,text){
+export function principalLine(fen,text,limit=7){
   const c=new Chess(fen),line=[];
-  for(const u of text.trim().split(/\s+/).slice(0,7)){
+  for(const u of text.trim().split(/\s+/).slice(0,limit)){
     if(!/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(u))break;
     try{const m=c.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});
       if(m.lan!==u)break;line.push(u);
@@ -234,26 +234,29 @@ async function evalPos(fen, job, depth, slot) {
   const legal = new Set(new Chess(fen).moves({verbose:true}).map(m => m.lan));
   for (let attempt = 0; attempt < 2; attempt++) {
     if (job !== rvJob) return null;
-    const lines = {}; let bm = null;
-    const ok = await lane(slot).search(['setoption name MultiPV value 5', 'position fen ' + fen, `go depth ${depth.d} movetime ${depth.t}`], l => {
-      if (job !== rvJob) return;
-      if (l.startsWith('info') && l.includes(' score ') && !l.includes('bound')) {
-        const m = l.match(/score (cp|mate) (-?\d+)/), pv = l.match(/ pv (\S+)/), mp = l.match(/ multipv (\d+)/);
-        if (m && pv && legal.has(pv[1])) {
-          const cp = m[1] === 'mate' ? (+m[2] > 0 ? 100000 - 100 * +m[2] : -100000 - 100 * +m[2]) : +m[2];
-          if (isScore(cp)) lines[mp ? +mp[1] : 1] = { cp, pv: pv[1], continuation:l.slice(pv.index+4), depth: Number(l.match(/ depth (\d+)/)?.[1])||null };
-        }
-      }
-      if (l.startsWith('bestmove')) bm = l.split(/\s+/)[1];
-    }, 4000, () => job === rvJob && !!lines[1] && legal.has(bm) && bm === lines[1].pv);
-    if (job !== rvJob) return null;
-    if (ok) {
-      const l1 = lines[1], l2 = lines[2], mpv = [], seen = new Set();
-      for (let k = 1; k <= 5; k++) {
-        const x = lines[k];
-        if (x && !seen.has(x.pv)) { mpv.push([x.pv, x.cp]); seen.add(x.pv); }
-      }
-      return { pv:principalLine(fen,l1.continuation), depth:l1.depth, cp: l1.cp, best: bm, cp2: l2 ? l2.cp : null, mpv };
+    const count=Math.min(5,legal.size);
+    let batch=[],full=null,bm;
+    const ok=await lane(slot).search(['setoption name MultiPV value 5','position fen '+fen,
+      `go depth ${depth.d} movetime ${depth.t}`],l=>{
+      if(l.startsWith('bestmove')){bm=l.split(/\s+/)[1];return;}
+      if(!l.startsWith('info ')||!l.includes(' score '))return;
+      const rank=Number(l.match(/ multipv (\d+)/)?.[1]||1);
+      if(rank===1)batch=[];
+      const d=Number(l.match(/ depth (\d+)/)?.[1]),m=l.match(/ score (cp|mate) (-?\d+)/),pv=l.match(/ pv (\S+)/);
+      if(!m||!pv||!d||l.includes('bound')||!legal.has(pv[1])||rank!==batch.length+1||
+          batch.some(x=>x.depth!==d||x.move===pv[1])){batch=[];return;}
+      const cp=m[1]==='mate'?Math.sign(+m[2])*100000-100*Number(m[2]):Number(m[2]);
+      if(!isScore(cp)||batch.at(-1)?.cp<cp){batch=[];return;}
+      batch.push({depth:d,move:pv[1],cp,line:l.slice(pv.index+4)});
+      // The final UCI iteration may contain ranks from the preceding depth.
+      if(batch.length===count&&(!full||d>=full[0].depth))full=batch.slice();
+    },Math.max(4000,depth.t+3000),()=>job===rvJob&&!!full&&legal.has(bm));
+    if(job!==rvJob)return null;
+    if(ok){
+      const first=full[0],mpv=full.map(x=>[x.move,x.cp]);
+      return {pv:principalLine(fen,first.line),depth:first.depth,cp:first.cp,best:first.move,
+        engineBest:bm,cp2:full[1]?.cp??null,mpv,mpvDepths:full.map(x=>x.depth),
+        ...(depth.audit?{lines:full.map(x=>principalLine(fen,x.line,32))}:{})};
     }
     // Failed acceptance discards the worker before the queue advances.
   }

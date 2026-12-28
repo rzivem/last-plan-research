@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createPool,speeds} from './research-pool.js';
-import {evaluate,stopEngine} from './research-engine.js?v=5';
+import {evaluate,stopEngine} from './research-engine.js?v=6';
 import {Chess} from './vendor/chess.js';
 
 const wait=ms=>new Promise(r=>setTimeout(r,ms));

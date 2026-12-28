@@ -1,15 +1,17 @@
+import {planBatch,auditNext} from './research-audit.js?v=1';
+import {auditSummary} from './research-core.js?v=14';
 import {openBands,splitSeries,validateWindow} from './research-series.js?v=1';
 import {seriesStats} from './research-window.js?v=1';
-import {processQueue,detector} from './research-queue.js?v=1';
+import {processQueue,detector} from './research-queue.js?v=2';
 import {HISTORY,studyIds,recordIds,upgradeHistory,gameHistory} from './research-history.js?v=2';
-import {createPool,speeds} from './research-pool.js?v=4';
+import {createPool,speeds} from './research-pool.js?v=5';
 import {compareVersions} from './detector-v7.js?v=1';
 import {families} from './priorities.js?v=2';
-import {summary,opponentSummary,exportStudy} from './research-core.js?v=13';
-import {stopEngine,releaseEngine} from './research-engine.js?v=5';
+import {summary,opponentSummary,exportStudy} from './research-core.js?v=14';
+import {stopEngine,releaseEngine} from './research-engine.js?v=6';
 import {GROUPS,CAUSES} from './weaknesses.js?v=8';
-import {savedRuns,readFiles,batchRuns,nextIndex,reportsZip} from './research-batch.js?v=9';
-import {bandCounts,splitBands,sample,newStudy,collect,fromCollection,exportCollection} from './research-sample.js?v=14';
+import {savedRuns,readFiles,batchRuns,nextIndex,reportsZip} from './research-batch.js?v=10';
+import {bandCounts,splitBands,sample,newStudy,collect,fromCollection,exportCollection} from './research-sample.js?v=15';
 const $=id=>document.getElementById(id),status=s=>$('status').textContent=s;
 const result=req=>new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error);});
 let counts=[],preparing=false;
@@ -39,7 +41,7 @@ function controls(){
   $('zip').hidden=!queued()||next()>=0;
   $('zip').disabled=busy;
   $('analyze').textContent=raw&&run.batch?'Анализировать все файлы ('+run.batch.length+')':'Анализировать выборку';
-  $('savedReports').disabled=$('file').disabled=$('collect').disabled=$('history').disabled=$('start').disabled=busy;
+  $('auditReports').disabled=$('savedReports').disabled=$('file').disabled=$('collect').disabled=$('history').disabled=$('start').disabled=busy;
   $('savedSettings').hidden=!raw;
   $('savedDepth').disabled=busy;
   if(raw&&run.options.perBand)$('analyze').textContent='Анализировать собранные группы';
@@ -55,7 +57,7 @@ function controls(){
 }
 function updateToggle(raw){
   $('toggle').disabled=busy?halt||preparing:!run||(queued()?next()<0:(raw||games).length>=goal());
-  $('toggle').textContent=busy?'Пауза':$('toggle').disabled?'Готово':'Продолжить';
+  $('toggle').textContent=busy?'Пауза':$('toggle').disabled?'Готово':run?.audit?'Запустить проверку':'Продолжить';
   if(raw&&!busy&&raw.length>=goal())$('toggle').textContent='Скачано';
 }
 function draw(){
@@ -109,6 +111,26 @@ function draw(){
   function line(name,value,parent=box){
     const row=document.createElement('div'),b=document.createElement('b');
     row.className='line';b.textContent=value;row.append(name,b);parent.append(row);
+  }
+  if(run.audit){
+    const p=run.preview;
+    line('Вся очередь · партий / ходов на проверку',p.total+' / '+p.checks);
+    line('Уникальных позиций · всего',p.unique);
+    line('Глубина 16 / 18',p.depths[16]+' / '+p.depths[18]);
+    const note=document.createElement('small');note.id='auditTime';box.append(note);auditTime();
+  }
+  const audit=auditSummary(games);
+  if(audit){
+    line('Этот файл · проверено ходов',audit.checks);
+    line('Устойчиво / изменилось / неясно',[audit.stable,audit.changed,audit.inconclusive].join(' / '));
+    line('Повторная проверка · позиций',audit.escalated);
+    const detail=document.createElement('details'),head=document.createElement('summary');
+    head.textContent='Результаты по причинам отбора';detail.append(head);box.append(detail);
+    const labels={knownControl:'Контроль с причиной',cleanControl:'Контроль без ошибки',strict:'Материал ≥2',probable:'Материал 1',mixed:'Смешанные',reverse:'Обратные',unstable:'Нестабильные',shared:'Общий мотив',heavy:'Крупная без причины',only:'Единственный ход',multiPV:'Конфликт MultiPV'};
+    const note=document.createElement('small');
+    note.textContent='Устойчиво / изменилось / неясно. Один ход может входить в несколько строк. Устойчивость оценки не гарантирует правильность объяснения.';
+    detail.append(note);
+    for(const [key,r] of Object.entries(audit.reasons))line(labels[key]||key,[r.stable,r.changed,r.inconclusive].join(' / '),detail);
   }
   if(n){
     if(run.target){
@@ -266,7 +288,7 @@ function draw(){
   controls();
 }
 function option(r){
-  return new Option(new Date(r.started).toLocaleString('ru',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+' · '+(r.collection?'Выборка ('+r.collection.length+')':r.reuse?'Пересчёт':'Анализ')+' · '+(r.target?r.target+' · ':'')+r.options.label+(r.fileName?' · '+r.fileName:''),r.id);
+  return new Option(new Date(r.started).toLocaleString('ru',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+' · '+(r.collection?'Выборка ('+r.collection.length+')':r.audit?'Проверка':r.reuse?'Пересчёт':'Анализ')+' · '+(r.target?r.target+' · ':'')+r.options.label+(r.fileName?' · '+r.fileName:''),r.id);
 }
 async function loadStudy(id){
   const tx=db.transaction(['runs','games']);
@@ -342,7 +364,12 @@ function remember(id){
   resumeId=id;
   try{if(id)sessionStorage.setItem(resumeKey,id);else sessionStorage.removeItem(resumeKey);}catch{}
 }
+function auditTime(){
+  const note=$('auditTime');
+  if(note&&run?.audit)note.textContent='Ориентир на всю очередь при полном расходе лимитов — '+Math.ceil(run.preview.ms/60000/+$('speed').value)+' мин. Без учёта детектора и повторных проверок на глубине 20–22. Фактическая глубина зависит от устройства.';
+}
 function performanceSettings(){
+  auditTime();
   const s=+$('speed').value;
   $('speedNote').textContent=(s>=3?'На телефоне возможны перегрев и перезагрузка вкладки. ':s===1.5?'Второй движок работает с перерывами. ':'')+
     'Множитель задаёт нагрузку. Фактическая скорость зависит от устройства. Для смены режима поставь анализ на паузу.';
@@ -373,6 +400,7 @@ async function start(fresh){
   remember(null);hiddenRun=false;
   busy=true;halt=false;budget=100;controls();
   const pool=createPool(+$('speed').value,active);
+  const cache=new Map();
   function showRate(){
     const measure=pool.rate;
     if(run.reuse){$('pace').textContent='Пересчёт без Stockfish';return;}
@@ -452,6 +480,14 @@ async function start(fresh){
       check();
       if(queued()&&run.id!==run.batch[next()].id)await switchFile(next());
       check();
+      if(run.audit){
+        await auditNext({run,pool,check,save:checkpoint,complete:completeGame,analyze:reviewer.analyze,cache,
+          progress:(n,total,d)=>{
+            status('Партия '+(games.length+1)+' · глубина '+d+' · позиция '+(n+1)+' / '+total);
+            $('pace').textContent='Проверка · нагрузка ×'+pool.stats.speed+(pool.stats.limited?' · снижена после сбоя':'');
+          }});
+        continue;
+      }
       if(!run.reuse){
         await pool.prepare([run.options.limits,run.options.smart&&run.options.deep],(l,i,total)=>
           status('Калибровка ×1 · глубина '+l.d+' · '+i+' / '+total));
@@ -581,6 +617,33 @@ $('analyze').onclick=async()=>{
     await install(batchRuns(sources,depth));
   }))start();
 };
+$('auditReports').onchange=async e=>{
+  const files=Array.from(e.target.files);e.target.value='';
+  if(!files.length||busy)return;
+  await prepareBatch(async()=>{
+    let cancelled=false;
+    const worker=detector(()=>!cancelled),cancel=$('cancelPlan');
+    cancel.hidden=false;cancel.onclick=()=>{cancelled=true;worker.stop();};
+    try{
+      const rows=await savedRuns(files,(name,i)=>{
+        if(cancelled)throw Error('Отменено');
+        $('planStatus').textContent='Читаю отчёт '+i+' · '+name;
+      });
+      await planBatch(rows,worker.analyze,(i,n)=>{
+        if(cancelled)throw Error('Отменено');
+        $('planStatus').textContent='Отбор без Stockfish · партия '+i+' / '+n;
+      });
+      if(cancelled)return;
+      cancel.disabled=true;
+      await install(rows);
+      $('planStatus').textContent='';$('pace').textContent='';
+      status('План готов. Выбери нагрузку и запусти проверку.');
+    }catch(err){
+      if(!cancelled){$('planStatus').textContent=err.message;throw err;}
+      $('planStatus').textContent='Подготовка отменена.';
+    }finally{worker.stop();cancel.hidden=true;cancel.disabled=false;cancel.onclick=null;}
+  });
+};
 $('savedReports').onchange=async e=>{
   const files=Array.from(e.target.files);e.target.value='';
   if(!files.length||busy)return;
@@ -664,7 +727,18 @@ try{
   db=await result(req);
   history=gameHistory(db);
   db.onversionchange=()=>{db.close();$('error').textContent='Доступно обновление. Перезагрузи страницу.';};
-  const runs=await result(db.transaction('runs').objectStore('runs').getAll());
+  // Keep history labels only. Loading every pending analysis can exhaust a phone.
+  const runs=await new Promise((ok,no)=>{
+    const rows=[],req=db.transaction('runs').objectStore('runs').openCursor();
+    req.onerror=()=>no(req.error);
+    req.onsuccess=()=>{
+      const cursor=req.result;
+      if(!cursor)return ok(rows);
+      const {id,started,collection,audit,reuse,target,options,fileName}=cursor.value;
+      rows.push({id,started,collection:collection&&{length:collection.length},audit,reuse,target,options,fileName});
+      cursor.continue();
+    };
+  });
   for(const r of runs.sort((a,b)=>b.started-a.started))$('history').append(option(r));
   try{resumeId=sessionStorage.getItem(resumeKey);}catch{}
   if(resumeId&&runs.some(r=>r.id===resumeId))$('history').value=resumeId;

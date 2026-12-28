@@ -1,5 +1,5 @@
-import {emptyAnalysis,appendScore,replaceScore,replay,finishGame} from './research-core.js?v=12';
-import {deepTargets,readyBook} from './research-engine.js?v=5';
+import {emptyAnalysis,appendScore,replaceScore,replay,finishGame} from './research-core.js?v=14';
+import {deepTargets,readyBook} from './research-engine.js?v=6';
 import {openingCatalog} from './openings.js?v=3';
 
 export function detector(active){
@@ -13,7 +13,7 @@ export function detector(active){
   async function analyze(job){
     if(fallback)return local(job);
     try{
-      worker??=new Worker('./research-detector-worker.js?v=1',{type:'module'});
+      worker??=new Worker('./research-detector-worker.js?v=2',{type:'module'});
       const result=await new Promise((ok,no)=>{
         abort=()=>no(Error('Пауза'));
         worker.onmessage=e=>ok(e.data);

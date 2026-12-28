@@ -1,7 +1,7 @@
 import {seriesSample} from './research-series.js?v=1';
 import {seriesStats,purpose} from './research-window.js?v=1';
 import {Chess} from './vendor/chess.js';
-import {ratingBand,mix,userList,sources,pickGames,eligible,parseGame,gameKey} from './research-core.js?v=13';
+import {ratingBand,mix,userList,sources,pickGames,eligible,parseGame,gameKey} from './research-core.js?v=14';
 
 export function newStudy(options){
   return {id:crypto.randomUUID(),started:Date.now(),options,checked:[],requests:0,archives:0,lists:[],
@@ -168,7 +168,7 @@ export function exportCollection(run){
 }
 export function importCollection(data){
   const fail=()=>{throw Error('Проверь формат выборки, состав партий и ходы.');};
-  if(!/^last-plan\.(collection\.v1|research\.v(?:[2-9]|10))$/.test(data?.schema)||
+  if(!/^last-plan\.(collection\.v1|research\.v(?:[2-9]|1[01]))$/.test(data?.schema)||
      !Array.isArray(data.games)||!data.games.length||data.games.length>500)fail();
   const {lo,hi,mode,clock='',single,hours=0,label}=data.parameters||{};
   const target=data.sample?.target||null;

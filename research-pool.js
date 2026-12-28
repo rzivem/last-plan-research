@@ -1,5 +1,5 @@
 import {calibrate,liveMeter} from './research-reference.js?v=1';
-import {evaluate,retire} from './research-engine.js?v=5';
+import {evaluate,retire} from './research-engine.js?v=6';
 import {speedMeter} from './research-speed.js?v=1';
 
 export const speeds=[1,1.5,2,3,4,5];

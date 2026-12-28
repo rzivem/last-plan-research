@@ -74,7 +74,7 @@ test('summary and JSON isolate target and preserve both raw colors',async()=>{
  [0,0,0,0,0,900,0].forEach((cp,i)=>appendScore(a,{cp,best:best[i],mpv:[[best[i],cp]]},i));
  const r=await finishGame(g,a,replay(g),null);
  const data=exportStudy({...newStudy(single),target:'testa'},[r]);
- assert.equal(data.schema,"last-plan.research.v10");
+ assert.equal(data.schema,"last-plan.research.v11");
  assert.equal(data.summary.realization.total.objectiveWeight,data.summary.weaknesses.totalWeight);
  assert.equal(data.opponents.realization.total.errors,data.opponents.weaknesses.errors);
  assert.ok(data.games[0].sides.flatMap(s=>s.weaknesses.errors).every(e=>e.realization));
@@ -168,13 +168,17 @@ test('UCI parsing preserves the legal best PV, independent from other variants a
    if(cmd.startsWith('go ')){
     this.onmessage({data:'info depth 13 multipv 1 score cp 20 nodes 1 pv '+line});
     this.onmessage({data:'info depth 13 multipv 2 score cp 10 nodes 2 pv d2d4 d7d5'});
-    this.onmessage({data:'bestmove e2e4 ponder e7e5'});
+    for(const [i,u] of ['c2c4','g1f3','b1c3'].entries())this.onmessage({data:'info depth 13 multipv '+(3+i)+' score cp 5 pv '+u});
+    this.onmessage({data:'info depth 14 multipv 1 score cp 40 pv d2d4'});
+    this.onmessage({data:'info depth 13 multipv 2 score cp 20 pv e2e4'});
+    this.onmessage({data:'bestmove d2d4 ponder e7e5'});
    }
   }
   terminate(){}
  };
  try{
   const r=await evaluate(fen,{d:13,t:1000});
+  assert.equal(r.best,'e2e4');assert.equal(r.engineBest,'d2d4');assert.deepEqual(r.mpvDepths,[13,13,13,13,13]);
   assert.deepEqual(r.pv,line.split(' ').slice(0,7));
   const a=emptyAnalysis();delete a.pv;appendScore(a,r,0);assert.deepEqual(a.pv[0],r.pv);
   replaceScore(a,{...r,pv:['e2e4','c7c5']},0);assert.deepEqual(a.pv[0],['e2e4','c7c5']);
