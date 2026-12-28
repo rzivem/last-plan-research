@@ -7,7 +7,7 @@ import {scanWeaknesses,summarizeWeaknesses,GROUPS,CAUSES} from './weaknesses.js?
 import {neutralReview} from './neutral.js?v=5';
 import {phaseOf,openingLine} from './openings.js?v=3';
 import {prepare,playerTraits} from './style-v4.js?v=4';
-import {metrics,inBook} from './research-engine.js?v=4';
+import {metrics,inBook} from './research-engine.js?v=5';
 
 export const mix=items=>{
   const a=[...items];

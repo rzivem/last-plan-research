@@ -2,65 +2,76 @@
 // No profile database or Maia initialization.
 import {Chess} from './vendor/chess.js';
 const SF_WASM = 'https://unpkg.com/stockfish@19.0.2/bin/stockfish-19-lite-single.wasm';
-// Один общий экземпляр Stockfish: каждый занимает ~130 МБ памяти, три сразу роняли телефон.
-let sf = null, sfQueue = Promise.resolve(), sfKind = null, sfSearching = false;
-function discardSf(w) {
-  if (sf === w) sf = null;
-  // Messages queued by a dead worker must never reach the next position.
-  w.onmessage = w.onerror = null;
-  try { w.terminate(); } catch {}
+const lanes=new Map();
+function makeLane(){
+  let sf = null, sfQueue = Promise.resolve(), cancel = null;
+  function discardSf(w) {
+    if (sf === w) sf = null;
+    // Messages queued by a dead worker must never reach the next position.
+    w.onmessage = w.onerror = null;
+    try { w.terminate(); } catch {}
+  }
+  // One worker/one search. A false result means no trustworthy completed search.
+  // A cold worker gets time to load its WASM before starting the search timer.
+  function sfRun(cmds, onLine, timeoutMs, accept = () => true) {
+    const job=rvJob;
+    const p = sfQueue.then(() => new Promise(res => {
+      if(job!==rvJob){res(false);return;}
+      const cold = !sf;
+      let w;
+      try { w = sf ||= new Worker('vendor/sf19.js#' + encodeURIComponent(SF_WASM)); }
+      catch { res(false); return; }
+  
+      let done = false, started = false, timer, grace;
+      const fin = ok => {
+        if (done) return;
+        done = true; clearTimeout(timer); clearTimeout(grace);
+        cancel = null;
+        if (!ok) discardSf(w);
+        else {
+          w.onmessage = null;
+          w.onerror = () => discardSf(w);
+        }
+        res(ok);
+      };
+      cancel=()=>fin(false);
+      const search = () => {
+        if (done || started) return;
+        started = true; clearTimeout(timer);
+        timer = setTimeout(() => {
+          try { w.postMessage('stop'); } catch { fin(false); return; }
+          grace = setTimeout(() => fin(false), 800);
+        }, timeoutMs);
+        try { cmds.forEach(c => w.postMessage(c)); } catch { fin(false); }
+      };
+      w.onerror = () => fin(false);
+      w.onmessage = e => {
+        if (done || sf !== w || typeof e.data !== 'string') return;
+        const l = e.data;
+        if (!started) { if (l.trim() === 'readyok') search(); return; }
+        try {
+          onLine(l);
+          if (l.startsWith('bestmove')) fin(accept(l));
+        } catch { fin(false); }
+      };
+      if (cold) {
+        timer = setTimeout(() => fin(false), 25000);
+        try {
+          w.postMessage('uci'); w.postMessage('setoption name Hash value 16'); w.postMessage('isready');
+        } catch { fin(false); }
+      } else search();
+    }));
+    sfQueue = p.catch(() => {});
+    return p;
+  }
+  return {search:sfRun,close(){cancel?.();if(sf)discardSf(sf);}};
 }
-function sfStop() { if (sf && sfSearching) { try { sf.postMessage('stop'); } catch {} } }
-// One worker/one search. A false result means no trustworthy completed search.
-// A cold worker gets time to load its WASM before starting the search timer.
-function sfRun(kind, cmds, onLine, timeoutMs, accept = () => true) {
-  if (kind !== 'eval' && sfKind === 'eval') sfStop();
-  const p = sfQueue.then(() => new Promise(res => {
-    const cold = !sf;
-    let w;
-    try { w = sf ||= new Worker('vendor/sf19.js#' + encodeURIComponent(SF_WASM)); }
-    catch { res(false); return; }
-    sfKind = kind;
-    let done = false, started = false, timer, grace;
-    const fin = ok => {
-      if (done) return;
-      done = true; clearTimeout(timer); clearTimeout(grace);
-      sfKind = null; sfSearching = false;
-      if (!ok) discardSf(w);
-      else {
-        w.onmessage = null;
-        w.onerror = () => discardSf(w);
-      }
-      res(ok);
-    };
-    const search = () => {
-      if (done || started) return;
-      started = true; sfSearching = true; clearTimeout(timer);
-      timer = setTimeout(() => {
-        try { w.postMessage('stop'); } catch { fin(false); return; }
-        grace = setTimeout(() => fin(false), 800);
-      }, timeoutMs);
-      try { cmds.forEach(c => w.postMessage(c)); } catch { fin(false); }
-    };
-    w.onerror = () => fin(false);
-    w.onmessage = e => {
-      if (done || sf !== w || typeof e.data !== 'string') return;
-      const l = e.data;
-      if (!started) { if (l.trim() === 'readyok') search(); return; }
-      try {
-        onLine(l);
-        if (l.startsWith('bestmove')) fin(accept(l));
-      } catch { fin(false); }
-    };
-    if (cold) {
-      timer = setTimeout(() => fin(false), 25000);
-      try {
-        w.postMessage('uci'); w.postMessage('setoption name Hash value 16'); w.postMessage('isready');
-      } catch { fin(false); }
-    } else search();
-  }));
-  sfQueue = p.catch(() => {});
-  return p;
+function lane(i){
+  if(!lanes.has(i))lanes.set(i,makeLane());
+  return lanes.get(i);
+}
+export function retire(i){
+  lanes.get(i)?.close();lanes.delete(i);
 }
 
 const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
@@ -193,15 +204,14 @@ function computeAcc(whiteCp, phase, plies, L) {
 }
 
 const isScore=x=>Number.isFinite(x)&&Math.abs(x)<=100000;
-let rvJob=0,cfg;
+let rvJob=0;
 export async function readyBook(){if(!await bookReady())throw Error('Не загрузилась дебютная база');}
-export function stopEngine(){rvJob++;sfStop();}
-export function releaseEngine(){if(sf&&!sfKind)discardSf(sf);}
-export async function evaluate(fen,limits){
+export function stopEngine(){rvJob++;for(const i of lanes.keys())retire(i);}
+export function releaseEngine(){stopEngine();}
+export async function evaluate(fen,limits,slot=0){
   const c=new Chess(fen);
   if(c.isCheckmate()||c.isDraw())return {cp:c.isCheckmate()?-100000:0,best:null,mpv:[],terminal:true};
-  cfg=limits;
-  const start=performance.now(),r=await evalPos(fen,rvJob);
+  const start=performance.now(),r=await evalPos(fen,rvJob,limits,slot);
   return r&&{...r,ms:Math.round(performance.now()-start)};
 }
 export function metrics(moves,fens,a,phaseOf){
@@ -220,13 +230,12 @@ export function principalLine(fen,text){
   }
   return line;
 }
-async function evalPos(fen, job) {
+async function evalPos(fen, job, depth, slot) {
   const legal = new Set(new Chess(fen).moves({verbose:true}).map(m => m.lan));
   for (let attempt = 0; attempt < 2; attempt++) {
     if (job !== rvJob) return null;
     const lines = {}; let bm = null;
-    const depth = cfg;
-    const ok = await sfRun('review', ['setoption name MultiPV value 5', 'position fen ' + fen, `go depth ${depth.d} movetime ${depth.t}`], l => {
+    const ok = await lane(slot).search(['setoption name MultiPV value 5', 'position fen ' + fen, `go depth ${depth.d} movetime ${depth.t}`], l => {
       if (job !== rvJob) return;
       if (l.startsWith('info') && l.includes(' score ') && !l.includes('bound')) {
         const m = l.match(/score (cp|mate) (-?\d+)/), pv = l.match(/ pv (\S+)/), mp = l.match(/ multipv (\d+)/);

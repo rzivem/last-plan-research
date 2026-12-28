@@ -1,4 +1,4 @@
-import {importCollection,fromCollection} from './research-sample.js?v=11';
+import {importCollection,fromCollection} from './research-sample.js?v=12';
 
 export async function readFiles(files,progress=()=>{}){
   const sources=[];
@@ -152,7 +152,7 @@ export async function savedRuns(files,progress=()=>{}){
               (l.length?l[0][0]!==a.best[j]||l[0][1]!==a.whiteCp[j]*(j%2?-1:1):a.best[j]!=null))||
              (a.pv!=null&&(!Array.isArray(a.pv)||a.pv.length!==n||a.pv.some(l=>l!=null&&(!Array.isArray(l)||l.length>7||l.some(u=>typeof u!=='string'))))))
             throw Error('Неполные или некорректные оценки в партии '+(i+1)+'.');
-          g.savedAnalysis=Object.fromEntries(['v','whiteCp','best','mpv','pv','depth','milliseconds','refined']
+          g.savedAnalysis=Object.fromEntries(['v','whiteCp','best','mpv','pv','depth','milliseconds','refined','workerLoad']
             .filter(k=>a[k]!=null).map(k=>[k,a[k]]));
         }
         runs.push(r);

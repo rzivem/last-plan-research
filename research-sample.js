@@ -1,5 +1,5 @@
 import {Chess} from './vendor/chess.js';
-import {ratingBand,mix,userList,sources,pickGames,eligible,parseGame,gameKey} from './research-core.js?v=11';
+import {ratingBand,mix,userList,sources,pickGames,eligible,parseGame,gameKey} from './research-core.js?v=12';
 
 export function newStudy(options){
   return {id:crypto.randomUUID(),started:Date.now(),options,checked:[],requests:0,archives:0,lists:[],

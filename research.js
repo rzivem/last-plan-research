@@ -1,11 +1,12 @@
+import {createPool,speeds} from './research-pool.js?v=1';
 import {compareVersions} from './detector-v7.js?v=1';
 import {families} from './priorities.js?v=2';
-import {replaceScore,replay,emptyAnalysis,appendScore,finishGame,summary,opponentSummary,exportStudy} from './research-core.js?v=11';
-import {deepTargets,readyBook,stopEngine,releaseEngine,evaluate} from './research-engine.js?v=4';
+import {replaceScore,replay,emptyAnalysis,appendScore,finishGame,summary,opponentSummary,exportStudy} from './research-core.js?v=12';
+import {deepTargets,readyBook,stopEngine,releaseEngine} from './research-engine.js?v=5';
 import {openingCatalog} from './openings.js?v=3';
 import {GROUPS,CAUSES} from './weaknesses.js?v=8';
-import {savedRuns,readFiles,batchRuns,nextIndex,reportsZip} from './research-batch.js?v=6';
-import {bandCounts,splitBands,sample,newStudy,collect,fromCollection,exportCollection} from './research-sample.js?v=11';
+import {savedRuns,readFiles,batchRuns,nextIndex,reportsZip} from './research-batch.js?v=7';
+import {bandCounts,splitBands,sample,newStudy,collect,fromCollection,exportCollection} from './research-sample.js?v=12';
 const $=id=>document.getElementById(id),status=s=>$('status').textContent=s;
 const result=req=>new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error);});
 let counts=[],preparing=false;
@@ -25,6 +26,8 @@ function save(game){
 const goal=()=>run.available??run.options.count;
 const complete=()=>run.batch?(run.collection?'Файлы готовы. Выбери глубину для всей очереди.':next()<0?'Все файлы разобраны. Отчёты можно скачать одним архивом.':'Очередь на паузе.'):run.collection?'Выборка сохранена · '+run.collection.length+' из '+run.options.count+'. Выбери глубину и запусти анализ.':goal()<run.options.count?'Архив исчерпан. Найдено '+goal()+' из '+run.options.count+'. Игрок не менялся.':'Исследование завершено.';
 function controls(){
+  $('speed').disabled=busy;
+  $('background').disabled=busy;
   const raw=run?.collection;
   $('zip').hidden=!queued()||next()>=0;
   $('zip').disabled=busy;
@@ -247,7 +250,7 @@ async function select(){
     const [r,list]=await loadStudy($('history').value);
     const index=db.transaction('games').objectStore('games').index('study');
     counts=await Promise.all((r.batch||[]).map(x=>result(index.count(x.id))));
-    run=r;games=list;draw();
+    run=r;games=list;$('pace').textContent='';draw();
     status(run.batch||(run.collection||games).length===goal()?complete():'Пауза. Можно продолжить с сохранённого места.');
   }finally{preparing=busy=false;controls();}
 }
@@ -278,13 +281,49 @@ async function request(path,label){
     throw e;
   }finally{clearTimeout(timer);controller=null;}
 }
-function pause(){
+const resumeKey='lp-research-resume-v1';
+let resumeId=null,hiddenRun=false;
+function remember(id){
+  resumeId=id;
+  try{if(id)sessionStorage.setItem(resumeKey,id);else sessionStorage.removeItem(resumeKey);}catch{}
+}
+function performanceSettings(){
+  const s=+$('speed').value;
+  $('speedNote').textContent=(s>=3?'На телефоне возможны перегрев и перезагрузка вкладки. ':s===1.5?'Второй движок работает с перерывами. ':'')+
+    'Множитель задаёт нагрузку. Фактическая скорость зависит от устройства. Для смены режима поставь анализ на паузу.';
+  try{localStorage.setItem('lp-research-settings',JSON.stringify([s,$('background').value]));}catch{}
+}
+try{
+  const [s,b]=JSON.parse(localStorage.getItem('lp-research-settings')||'[]');
+  if(speeds.includes(s))$('speed').value=String(s);
+  if(b==='pause')$('background').value=b;
+}catch{}
+$('speed').onchange=$('background').onchange=performanceSettings;performanceSettings();
+async function keepAwake(){
+  if(document.hidden||lock&&!lock.released)return;
+  try{
+    const token=await navigator.wakeLock?.request('screen');
+    if(!busy||halt||document.hidden)await token?.release();
+    else lock=token;
+  }catch{}
+}
+function pause(automatic=false){
   if(!busy||preparing||!run)return;
+  remember(automatic?run.id:null);
   halt=true;controller?.abort();stopEngine();controls();status('Сохраняю…');
 }
 async function start(fresh){
   if(busy)return;
+  remember(null);hiddenRun=false;
   busy=true;halt=false;budget=100;controls();
+  const pool=createPool(+$('speed').value,active),started=Date.now();
+  let finished=0;
+  function showRate(){
+    const rate=finished?(3600000*finished/Math.max(1,Date.now()-started)).toFixed(1)+' партий/ч':'Считаю скорость…';
+    $('pace').textContent=rate+(run.reuse?' · пересчёт':(' · из кэша '+pool.stats.hits+
+      (pool.stats.limited?' · нагрузка снижена после сбоя':pool.cooling?' · второй движок отдыхает':'')));
+  }
+  $('pace').textContent='';
   $('error').textContent='';
   if(fresh){
     run=fresh;games=[];$('history').prepend(option(run));$('history').value=run.id;
@@ -293,7 +332,7 @@ async function start(fresh){
   let message;
   try{
     await save();
-    try{lock=await navigator.wakeLock?.request('screen');}catch{}
+    await keepAwake();
     if(run.collection){
       run.lastYield=run.collection.length;
       await collect(run,request,async()=>{await save();draw();},check);
@@ -321,25 +360,29 @@ async function start(fresh){
         run.work={g,a};await save();draw();
       }
       const {g,a}=run.work,fens=replay(g),title=g.players.map(p=>p.name).join(' — ');
-      for(let i=a.whiteCp.length;!run.reuse&&i<fens.length;i++){
-        check();status(title+' · Stockfish · '+(i+1)+' / '+fens.length);
-        const r=await evaluate(fens[i],run.options.limits);check();
-        appendScore(a,r,i);
-        $('bar').value=games.length+a.whiteCp.length/fens.length;
-        if(i%5===4)await save();
-      }
-      if(!run.reuse&&run.options.smart){
+      if(!run.reuse){
         const work=run.work;
-        if(!work.targets){
-          work.targets=deepTargets(g.moves,a,run.options.threshold);
-          work.next=0;await save();
-        }
-        while(work.next<work.targets.length){
+        a.workerLoad=pool.stats.speed;
+        status(title+' · Stockfish · '+a.whiteCp.length+' / '+fens.length);
+        const pending=Array.from({length:fens.length-a.whiteCp.length},(_,k)=>a.whiteCp.length+k);
+        await pool.pass(fens,pending,run.options.limits,async(i,r)=>{
+          check();appendScore(a,r,i);
+          status(title+' · Stockfish · '+(i+1)+' / '+fens.length);
+          $('bar').value=games.length+a.whiteCp.length/fens.length;
+          if(i%5===4){showRate();await save();}
+        });
+        check();
+        if(run.options.smart){
+          if(!work.targets){
+            work.targets=deepTargets(g.moves,a,run.options.threshold);
+            work.next=0;await save();
+          }
+          const progress=()=>status(title+' · Углубляю · '+work.next+' / '+work.targets.length);
+          progress();
+          await pool.pass(fens,work.targets.slice(work.next),run.options.deep,async(i,r)=>{
+            check();replaceScore(a,r,i);work.next++;progress();await save();
+          });
           check();
-          const i=work.targets[work.next];
-          status(title+' · Углубляю · '+(work.next+1)+' / '+work.targets.length);
-          const r=await evaluate(fens[i],run.options.deep);check();
-          replaceScore(a,r,i);work.next++;await save();
         }
       }
       status(title+' · Проверяю ситуации и слабости…');
@@ -347,17 +390,23 @@ async function start(fresh){
       if(!game)throw Error('Разбор не завершён.');
       const work=run.work;run.work=null;
       try{await save(game);}catch(e){run.work=work;throw e;}
-      games.push(game);
+      games.push(game);finished++;showRate();
       if(queued())counts[run.batch.findIndex(x=>x.id===run.id)]=games.length;
       draw();
     }
     message=complete();
-  }catch(e){message=halt?'Пауза. Можно продолжить.':e.message;}
+  }catch(e){
+    if(!halt&&hiddenRun&&/Stockfish|Нет ответа от Chess.com|Failed to fetch|Load failed|aborted|прерван|истекло время/i.test(e.message)){
+      remember(run.id);halt=true;
+    }
+    message=halt?'Пауза. Можно продолжить.':e.message;}
   finally{
     releaseEngine();lock?.release().catch(()=>{});lock=null;
-    try{await save();}catch{message='Не удалось сохранить прогресс. Скачай готовые партии до закрытия вкладки.';}
+    if(!halt)remember(null);
+    try{await save();}catch{remember(null);message='Не удалось сохранить прогресс. Скачай готовые партии до закрытия вкладки.';}
     busy=false;draw();status(message);
     $('history').selectedOptions[0].text=option(run).text;
+    if(resumeId&&!document.hidden)queueMicrotask(restore);
     if(run.collection&&run.collection.length===goal()&&!halt&&!run.autoAnalyze)download();
   }
 }
@@ -477,8 +526,30 @@ function saveBlob(blob,name){
   const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download=name;
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
 };
-document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();});
-window.addEventListener('pagehide',pause);
+function suspend(){
+  if(busy&&!preparing&&!halt&&run)pause(true);
+}
+function restore(){
+  if(document.hidden||!run)return;
+  if(busy){
+    if(!preparing&&!halt){keepAwake();remember(null);}
+    return;
+  }
+  if(resumeId===run.id){
+    remember(null);
+    if(!$('toggle').disabled)start();
+  }
+}
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden){restore();return;}
+  if(!busy||preparing||halt||!run)return;
+  hiddenRun=true;remember(run.id);
+  if($('background').value==='pause')suspend();
+});
+window.addEventListener('pagehide',suspend);
+document.addEventListener('freeze',suspend);
+window.addEventListener('pageshow',restore);
+document.addEventListener('resume',restore);
 try{
   const req=indexedDB.open('last-plan-research',1);
   req.onupgradeneeded=()=>{
@@ -488,6 +559,10 @@ try{
   db=await result(req);
   const runs=await result(db.transaction('runs').objectStore('runs').getAll());
   for(const r of runs.sort((a,b)=>b.started-a.started))$('history').append(option(r));
+  try{resumeId=sessionStorage.getItem(resumeKey);}catch{}
+  if(resumeId&&runs.some(r=>r.id===resumeId))$('history').value=resumeId;
+  else remember(null);
   if(runs.length)await select();
+  restore();
   controls();$('error').textContent='';
 }catch(e){$('error').textContent='Хранилище браузера недоступно. '+e.message;}
