@@ -1,3 +1,4 @@
+import {HISTORY,studyIds,recordIds,upgradeHistory,gameHistory} from './research-history.js?v=1';
 import {createPool,speeds} from './research-pool.js?v=1';
 import {compareVersions} from './detector-v7.js?v=1';
 import {families} from './priorities.js?v=2';
@@ -5,22 +6,23 @@ import {replaceScore,replay,emptyAnalysis,appendScore,finishGame,summary,opponen
 import {deepTargets,readyBook,stopEngine,releaseEngine} from './research-engine.js?v=5';
 import {openingCatalog} from './openings.js?v=3';
 import {GROUPS,CAUSES} from './weaknesses.js?v=8';
-import {savedRuns,readFiles,batchRuns,nextIndex,reportsZip} from './research-batch.js?v=7';
-import {bandCounts,splitBands,sample,newStudy,collect,fromCollection,exportCollection} from './research-sample.js?v=12';
+import {savedRuns,readFiles,batchRuns,nextIndex,reportsZip} from './research-batch.js?v=8';
+import {bandCounts,splitBands,sample,newStudy,collect,fromCollection,exportCollection} from './research-sample.js?v=13';
 const $=id=>document.getElementById(id),status=s=>$('status').textContent=s;
 const result=req=>new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error);});
 let counts=[],preparing=false;
 const queued=()=>run?.batch&&!run.collection;
 const next=()=>queued()?nextIndex(run.batch,counts):-1;
-let db,run,games=[],busy=false,halt=false,controller,lock,last=0,budget;
+let db,history,run,games=[],busy=false,halt=false,controller,lock,last=0,budget;
 const active=()=>!halt;
 function check(){if(halt)throw Error('Пауза');}
-function save(game){
+function save(game,register=false){
   return new Promise((ok,no)=>{
-    const tx=db.transaction(['runs','games'],'readwrite');
+    const tx=db.transaction(register||game?['runs','games',HISTORY]:['runs','games'],'readwrite');
     tx.oncomplete=ok;tx.onabort=()=>no(tx.error||Error('Ошибка сохранения'));
     tx.objectStore('runs').put(run);
-    if(game)tx.objectStore('games').put({study:run.id,id:game.id,data:game});
+    if(register)recordIds(tx,studyIds(run));
+    if(game){tx.objectStore('games').put({study:run.id,id:game.id,data:game});recordIds(tx,[game.id]);}
   });
 }
 const goal=()=>run.available??run.options.count;
@@ -236,9 +238,9 @@ async function loadStudy(id){
 }
 async function install(rows){
   await new Promise((ok,no)=>{
-    const tx=db.transaction('runs','readwrite');
+    const tx=db.transaction(['runs',HISTORY],'readwrite');
     tx.oncomplete=ok;tx.onabort=()=>no(tx.error||Error('Не удалось сохранить файлы.'));
-    for(const r of rows)tx.objectStore('runs').add(r);
+    for(const r of rows){tx.objectStore('runs').add(r);recordIds(tx,studyIds(r));}
   });
   for(const r of [...rows].reverse())$('history').prepend(option(r));
   run=rows[0];games=[];counts=rows.map(()=>0);$('history').value=run.id;
@@ -331,11 +333,11 @@ async function start(fresh){
   draw();status(run.collection?'Собираю выборку…':'Загружаю дебютную базу…');
   let message;
   try{
-    await save();
+    await save(null,true);
     await keepAwake();
     if(run.collection){
       run.lastYield=run.collection.length;
-      await collect(run,request,async()=>{await save();draw();},check);
+      await collect(run,request,async()=>{await save();draw();},check,history);
       check();
       if(!run.autoAnalyze){message=complete();return;}
       const groups=splitBands(run);
@@ -352,7 +354,7 @@ async function start(fresh){
       if(!run.work){
         if(!run.pending.length){
           if(run.frozen)throw Error('Неполная сохранённая выборка.');
-          await sample(run,games,request,save);
+          await sample(run,games,request,save,history);
         }
         check();
         const g=run.pending.shift(),a=run.reuse?g.savedAnalysis:emptyAnalysis();
@@ -551,12 +553,18 @@ document.addEventListener('freeze',suspend);
 window.addEventListener('pageshow',restore);
 document.addEventListener('resume',restore);
 try{
-  const req=indexedDB.open('last-plan-research',1);
+  const req=indexedDB.open('last-plan-research',2);
+  req.onblocked=()=>{$('error').textContent='Закрой другие вкладки Last Plan Research для обновления истории партий.';};
   req.onupgradeneeded=()=>{
-    req.result.createObjectStore('runs',{keyPath:'id'});
-    req.result.createObjectStore('games',{keyPath:['study','id']}).createIndex('study','study');
+    if(!req.result.objectStoreNames.contains('runs')){
+      req.result.createObjectStore('runs',{keyPath:'id'});
+      req.result.createObjectStore('games',{keyPath:['study','id']}).createIndex('study','study');
+    }
+    upgradeHistory(req.result,req.transaction);
   };
   db=await result(req);
+  history=gameHistory(db);
+  db.onversionchange=()=>{db.close();$('error').textContent='Доступно обновление. Перезагрузи страницу.';};
   const runs=await result(db.transaction('runs').objectStore('runs').getAll());
   for(const r of runs.sort((a,b)=>b.started-a.started))$('history').append(option(r));
   try{resumeId=sessionStorage.getItem(resumeKey);}catch{}

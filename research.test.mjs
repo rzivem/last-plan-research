@@ -530,3 +530,59 @@ test('reprocess saved JSON and ZIP in order, ignore stale classifications, rejec
  data.games[0].analysis.whiteCp.pop();
  await assert.rejects(savedRuns([file()]),/оценки/);
 });
+
+test('new research excludes earlier game IDs across archives, while pending games and imports remain reusable',async()=>{
+ const used=new Set(['live-1231']);
+ const history={
+   seen:async()=>new Set(used),
+   claim:async(run,candidates,patchFor)=>{
+     const patch=patchFor(candidates.filter(g=>!used.has(g.id)));
+     for(const g of patch.pending)used.add(g.id);
+     Object.assign(run,patch);
+   }
+ };
+ const a={...raw,url:raw.url+'1'},b={...raw,url:raw.url+'2'},c={...raw,url:raw.url+'3'};
+ const req=async p=>p.endsWith('archives')?{archives:['x/2026/01']}:{games:[a,b,c]};
+ const config={...o,names:['testa'],single:false,count:1};
+ const r=newStudy(config);
+ await sample(r,[],req,async()=>{},history);
+ assert.notEqual(r.pending[0].id,'live-1231');
+ const other=newStudy(config);
+ await sample(other,[],req,async()=>{},history);
+ assert.notEqual(other.pending[0].id,r.pending[0].id);
+ assert.equal(used.size,3);
+ const resumed=structuredClone(r);
+ resumed.collection=[];
+ await collect(resumed,()=>assert.fail('Must reuse pending even if reserved'),async()=>{},()=>{},history);
+ assert.deepEqual(resumed.collection,r.pending);
+ const imported=importCollection(exportCollection(resumed));
+ assert.equal(imported.collection[0].id,r.pending[0].id);
+ await assert.rejects(sample(newStudy(config),[],req,async()=>{},history),/исчерпаны/);
+});
+test('single-player history filters old and tentative picks before time spacing',async()=>{
+ const used=new Set(['live-1231','live-1232']);
+ const history={seen:async()=>new Set(used),claim:async(run,candidates,patchFor)=>{
+   const patch=patchFor(candidates.filter(g=>!used.has(g.id)));
+   for(const g of patch.pending)used.add(g.id);
+   Object.assign(run,patch);
+ }};
+ const config={...single,names:['testa'],count:2};
+ const run=newStudy(config);
+ const request=async p=>p.endsWith('archives')?{archives:['a/2025/01','a/2025/02']}:
+   p.endsWith('02')?{games:[row(1,72),row(3,60),row(2,48)]}:{games:[row(4,36),row(5,12)]};
+ await sample(run,[],request,async()=>{},history);
+ assert.deepEqual(run.pending.map(g=>g.id),['live-1233','live-1234']);
+ assert.equal(run.available,2);
+});
+test('multi-band selection fills a vacancy when another tab claims a candidate first',async()=>{
+ const run={...newStudy({...series,hi:699,count:1}),collection:[]};
+ const a=fixtureBand(600,1),b=fixtureBand(600,2);
+ let n=0,saved=false;
+ const request=async p=>p.endsWith('archives')?{archives:['x/2026/01','x/2026/02']}:{games:[++n===1?a:b]};
+ const history={seen:async()=>new Set(),claim:async(run,candidates,patchFor)=>{
+   const patch=patchFor(n===1?[]:candidates);Object.assign(run,patch);
+   if(patch.pending.length)saved=true;
+ }};
+ await collect(run,request,async()=>{},()=>{},history);
+ assert.ok(saved);assert.equal(run.collection[0].id,'live-1232');
+});

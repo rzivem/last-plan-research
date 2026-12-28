@@ -5,9 +5,15 @@ export function newStudy(options){
   return {id:crypto.randomUUID(),started:Date.now(),options,checked:[],requests:0,archives:0,lists:[],
     queue:mix(options.names),pool:[],sources:sources(),pending:[],work:null,player:null};
 }
-export async function sample(run,games,request,save){
-  if(run.options.single)return singleSample(run,request,save);
-  const o=run.options,counts=Object.create(null),seen=new Set(),manual=o.names.length>0;
+// Only the new selection is filtered. Existing pending/work can be resumed.
+async function claim(run,candidates,patchFor,save,history){
+  if(history)return history.claim(run,candidates,patchFor);
+  Object.assign(run,patchFor(candidates));await save();
+}
+export async function sample(run,games,request,save,history=null){
+  const excluded=history?await history.seen():new Set();
+  if(run.options.single)return singleSample(run,request,save,history,excluded);
+  const o=run.options,counts=Object.create(null),seen=excluded,manual=o.names.length>0;
   for(const g of games){
     seen.add(g.id);
     for(const p of g.players)counts[p.name]=(counts[p.name]||0)+1;
@@ -55,17 +61,27 @@ export async function sample(run,games,request,save){
       }
       run.queue=[...new Set([...mix(exact),...run.queue,...mix(close)])].slice(0,80);
     }
-    run.pending=pickGames(rows,o,seen,counts,o.count-games.length,remaining);
-    if(!p.months.length||(!manual&&!run.pending.length&&run.queue.length))run.player=null;
-    await save();
+    const candidates=pickGames(rows,o,seen,counts,o.count-games.length,remaining);
+    await claim(run,candidates,pending=>({pending,
+      player:!p.months.length||(!manual&&!pending.length&&run.queue.length)?null:p}),save,history);
+    // A concurrent sampler may have claimed one of the selected games.
+    // Restore the corresponding band vacancy if we could not reserve it.
+    const accepted=new Set(run.pending.map(g=>g.id));
+    for(const g of candidates)if(!accepted.has(g.id)){
+      seen.add(g.id);
+      if(remaining){
+        const band=ratingBand(g.players[0].rating)[0];
+        remaining.set(band,remaining.get(band)+1);
+      }
+    }
   }
   function unusedCap(name){return (counts[name]||0)<o.cap;}
 }
 
 // Monthly archives are read newest first. Greedy selection maximizes
 // the number of games respecting a fixed elapsed-time gap.
-export function spaced(rows,o,target,picked=[]){
-  const out=[...picked],ids=new Set(out.map(g=>g.id));
+export function spaced(rows,o,target,picked=[],excluded=new Set()){
+  const out=picked.filter(g=>!excluded.has(g.id)),ids=new Set([...excluded,...out.map(g=>g.id)]);
   for(const g of [...rows].sort((a,b)=>b.end_time-a.end_time)){
     if(out.length>=o.count)break;
     if(out.length&&out.at(-1).date-g.end_time*1000<o.hours*3600000)continue;
@@ -77,9 +93,10 @@ export function spaced(rows,o,target,picked=[]){
   return out;
 }
 
-async function singleSample(run,request,save){
+async function singleSample(run,request,save,history,excluded){
   const o=run.options,manual=!!o.names.length;
   if(run.target&&!run.pending.length)throw Error('Доступные партии игрока закончились.');
+  if(run.player?.picked)run.player.picked=run.player.picked.filter(g=>!excluded.has(g.id));
   while(!run.pending.length){
     if(!run.player){
       if(!run.queue.length&&!run.pool.length){
@@ -104,7 +121,7 @@ async function singleSample(run,request,save){
       const month=p.months[0];
       const {games=[]}=await request(path+month,p.name+' · '+month+' · отобрано '+p.picked.length);
       p.months.shift();run.archives++;p.read++;
-      p.picked=spaced(games,o,p.name,p.picked);
+      p.picked=spaced(games,o,p.name,p.picked,excluded);
       if(!manual&&!p.picked.length){
         const nearby=games.filter(g=>g.time_class===o.mode&&g.rated&&g.rules==='chess')
           .flatMap(g=>[g.white,g.black]).filter(u=>u?.rating>=o.lo&&u.rating<=o.hi);
@@ -113,7 +130,11 @@ async function singleSample(run,request,save){
     }
     if(p.picked.length===o.count||!p.months.length||(!manual&&p.read>=3&&p.picked.length<Math.min(2,o.count))){
       if(p.picked.length&&(manual||p.picked.length>=Math.min(2,o.count))){
-        run.target=p.name;run.pending=p.picked;run.available=p.picked.length;
+        await claim(run,p.picked,accepted=>accepted.length&&(manual||accepted.length>=Math.min(2,o.count))
+          ?{target:p.name,pending:accepted,available:accepted.length,player:null}
+          :{pending:[],player:null},save,history);
+        if(!run.pending.length)for(const g of p.picked)excluded.add(g.id);
+        continue;
       }
       run.player=null;
     }
@@ -123,10 +144,10 @@ async function singleSample(run,request,save){
 
 // Collection runs contain only replayable games. A frozen analysis gets
 // a separate checkpoint and must never fall back to random sampling.
-export async function collect(run,request,save,check){
+export async function collect(run,request,save,check,history=null){
   while(run.collection.length<(run.available??run.options.count)){
     check();
-    if(!run.pending.length)await sample(run,run.collection,request,save);
+    if(!run.pending.length)await sample(run,run.collection,request,save,history);
     check();
     run.collection.push(...run.pending.splice(0));
     await save();
