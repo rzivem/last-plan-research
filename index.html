@@ -11,6 +11,9 @@ label,p,summary,small{font-size:14px;color:#b6bebb}select,input,button,textarea{
 button,summary{cursor:pointer;overflow-wrap:anywhere}button{font-weight:600;min-height:46px}button:disabled{opacity:.45}button.primary{background:#bde49e;color:#162114;border:none}
 details{margin:16px 0}details label{display:block;margin-top:12px}progress{width:100%;accent-color:#bde49e;height:12px}
 #batch,#info,#status{color:#dfead8;overflow-wrap:anywhere}.line{display:flex;justify-content:space-between;gap:10px;margin:9px 0;font-size:14px}.line b{text-align:right;flex-shrink:0;max-width:65%;font-variant-numeric:tabular-nums}#history{margin-bottom:12px}#stats{margin-top:18px}p:last-child{margin-bottom:0}
+#lanes{margin-top:12px;font-size:13px;font-variant-numeric:tabular-nums}
+#lanes div{display:grid;grid-template-columns:30px 1fr auto;align-items:center;gap:6px;padding:5px 0;border-bottom:1px solid #363a39}
+#lanes b{color:#bde49e}#lanes small{display:block;margin-top:8px;font-size:12px}
 </style></head>
 <body><main><a href="https://rzivem.github.io/last-plan/">‹ Last Plan</a>
 <h1>Исследования партий</h1>
@@ -30,6 +33,7 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <h2>Исследования и выборки</h2><select id="history" aria-label="Сохранённые исследования"></select>
 <small id="batch"></small><div id="info"></div><progress id="bar" value="0" max="1"></progress>
 <small id="counts"></small><div><small id="pace" title="Относительная скорость: режим ×1 = 1. Сравнение с замером на этом устройстве при тех же настройках глубины и времени."></small></div>
+<div id="lanes" hidden></div>
 <p id="status" role="status"></p>
 <div class="grid"><button id="toggle" class="primary">Продолжить</button><button id="download">Скачать JSON</button></div>
 <div id="savedSettings" hidden><label>Глубина для выбранных партий<select id="savedDepth"></select></label><button id="analyze" class="primary">Анализировать выборку</button></div>
@@ -68,4 +72,4 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <p>Только рейтинговые партии в обычные шахматы. <span id="hint">Рейтинг обоих проверяется на момент игры.</span> Партии выбираются случайно из недавних архивов игроков из открытых списков Chess.com и их соперников. У игроков разные шансы попасть в выборку.</p>
 </form>
 <p>Оставь вкладку открытой и экран включённым. Фоновая работа зависит от системы. Данные хранятся в этом браузере отдельно от профиля. Скачай JSON до очистки данных сайта.</p>
-</main><script type="module" src="./research.js?v=15"></script></body></html>
+</main><script type="module" src="./research.js?v=16"></script></body></html>

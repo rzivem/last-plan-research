@@ -1,10 +1,10 @@
-import {HISTORY,studyIds,recordIds,upgradeHistory,gameHistory} from './research-history.js?v=1';
-import {createPool,speeds} from './research-pool.js?v=2';
+import {processQueue,detector} from './research-queue.js?v=1';
+import {HISTORY,studyIds,recordIds,upgradeHistory,gameHistory} from './research-history.js?v=2';
+import {createPool,speeds} from './research-pool.js?v=3';
 import {compareVersions} from './detector-v7.js?v=1';
 import {families} from './priorities.js?v=2';
-import {replaceScore,replay,emptyAnalysis,appendScore,finishGame,summary,opponentSummary,exportStudy} from './research-core.js?v=12';
-import {deepTargets,readyBook,stopEngine,releaseEngine} from './research-engine.js?v=5';
-import {openingCatalog} from './openings.js?v=3';
+import {summary,opponentSummary,exportStudy} from './research-core.js?v=12';
+import {stopEngine,releaseEngine} from './research-engine.js?v=5';
 import {GROUPS,CAUSES} from './weaknesses.js?v=8';
 import {savedRuns,readFiles,batchRuns,nextIndex,reportsZip} from './research-batch.js?v=8';
 import {bandCounts,splitBands,sample,newStudy,collect,fromCollection,exportCollection} from './research-sample.js?v=13';
@@ -16,11 +16,11 @@ const next=()=>queued()?nextIndex(run.batch,counts):-1;
 let db,history,run,games=[],busy=false,halt=false,controller,lock,last=0,budget;
 const active=()=>!halt;
 function check(){if(halt)throw Error('Пауза');}
-function save(game,register=false){
+function save(game,register=false,finished=null){
   return new Promise((ok,no)=>{
     const tx=db.transaction(register||game?['runs','games',HISTORY]:['runs','games'],'readwrite');
     tx.oncomplete=ok;tx.onabort=()=>no(tx.error||Error('Ошибка сохранения'));
-    tx.objectStore('runs').put(run);
+    tx.objectStore('runs').put(finished?{...run,jobs:run.jobs.filter(w=>w!==finished)}:run);
     if(register)recordIds(tx,studyIds(run));
     if(game){tx.objectStore('games').put({study:run.id,id:game.id,data:game});recordIds(tx,[game.id]);}
   });
@@ -69,7 +69,7 @@ function draw(){
   const o=run.options,n=games.length,s=summary(games,run.target);
   $('panel').hidden=false;
   $('info').textContent=(run.target?run.target+' · ':'')+o.label+' · '+n+' / '+goal();
-  $('counts').textContent='Игроков '+s.players+' · Архивов '+run.archives+' · Позиций '+(games.reduce((t,g)=>t+g.moves.length+1,0)+(run.work?.a.whiteCp.length||0));
+  $('counts').textContent='Игроков '+s.players+' · Архивов '+run.archives+' · Позиций '+(games.reduce((t,g)=>t+g.moves.length+1,0)+(run.work?.a.whiteCp.length||0)+(run.jobs||[]).reduce((t,w)=>t+w.a.whiteCp.length,0));
   $('bar').max=goal();$('bar').value=n;
   const box=$('stats');box.replaceChildren();
   function line(name,value,parent=box){
@@ -252,7 +252,7 @@ async function select(){
     const [r,list]=await loadStudy($('history').value);
     const index=db.transaction('games').objectStore('games').index('study');
     counts=await Promise.all((r.batch||[]).map(x=>result(index.count(x.id))));
-    run=r;games=list;$('pace').textContent='';draw();
+    run=r;games=list;$('pace').textContent='';$('lanes').hidden=true;draw();
     status(run.batch||(run.collection||games).length===goal()?complete():'Пауза. Можно продолжить с сохранённого места.');
   }finally{preparing=busy=false;controls();}
 }
@@ -309,10 +309,11 @@ async function keepAwake(){
     else lock=token;
   }catch{}
 }
+let reviewer;
 function pause(automatic=false){
   if(!busy||preparing||!run)return;
   remember(automatic?run.id:null);
-  halt=true;controller?.abort();stopEngine();controls();status('Сохраняю…');
+  halt=true;controller?.abort();reviewer?.stop();stopEngine();controls();status('Сохраняю…');
 }
 async function start(fresh){
   if(busy)return;
@@ -329,7 +330,7 @@ async function start(fresh){
     $('pace').textContent=ratio+absolute+' · из кэша '+pool.stats.hits+
       (pool.stats.limited?' · нагрузка снижена после сбоя':pool.cooling?' · второй движок отдыхает':'');
   }
-  $('pace').textContent='';
+  $('pace').textContent='';$('lanes').hidden=true;
   $('error').textContent='';
   if(fresh){
     run=fresh;games=[];$('history').prepend(option(run));$('history').value=run.id;
@@ -349,56 +350,60 @@ async function start(fresh){
       await install(batchRuns(groups,depthOptionsFromRun(run.options)));
       check();
     }
-    const [catalog]=await Promise.all([openingCatalog(),readyBook()]);
-    if(!catalog)throw Error('Не загрузился справочник дебютов.');
+    reviewer=detector(active);
+    // Serialize all persistent changes, including history claims while engines run.
+    let writes=Promise.resolve();
+    function write(fn){
+      const op=writes.then(fn);
+      writes=op.catch(()=>{});return op;
+    }
+    const checkpoint=()=>write(()=>save());
+    let cancelled=false;
+    const registry={seen:()=>history.seen(),claim:(...args)=>write(()=>history.claim(...args))};
+    const completeGame=(w,game)=>write(async()=>{
+      const i=run.jobs.indexOf(w);
+      if(i<0)throw Error('Партия уже сохранена.');
+      // Save the finished game and remove its checkpoint atomically.
+      await save(game,false,w);
+      run.jobs.splice(i,1);
+      games.push(game);
+      if(run.target)games.sort((a,b)=>b.date-a.date);
+      if(queued())counts[run.batch.findIndex(x=>x.id===run.id)]=games.length;
+      draw();
+    });
+    let lastPaint=0;
+    function progress({slots,detecting,availableJobs,waiting,fetching}){
+      if(performance.now()-lastPaint<120)return;
+      lastPaint=performance.now();showRate();
+      const box=$('lanes'),main=slots[0].job||availableJobs[0]||detecting;
+      const label=w=>w.targets?'углубление '+w.next+' / '+w.targets.length:
+        'позиции '+w.a.whiteCp.length+' / '+(w.g.moves.length+1);
+      if(main)status(main.g.players.map(p=>p.name).join(' — ')+' · '+(main===detecting?'детектор':label(main)));
+      const rows=[];
+      if(!run.reuse)for(const slot of slots){
+        const row=document.createElement('div'),id=document.createElement('b'),value=document.createElement('span');
+        id.textContent='№'+(slot.id+1);
+        value.textContent=Math.round(100*pool.usage(slot))+'%';
+        const w=slot.job;
+        row.append(id,slot.disabled?'Отключён':w?'Партия '+w.number+' · '+label(w):'Ожидание',value);
+        rows.push(row);
+      }
+      const foot=document.createElement('small');
+      foot.textContent=[!run.reuse?'% времени в расчёте':'',detecting?'Детектор · партия '+detecting.number:'',
+        waiting>1?'В очереди детектора '+(waiting-1):'',fetching?'Подбираю партии':'',reviewer.fallback?'Детектор в основном потоке':''].filter(Boolean).join(' · ');
+      box.replaceChildren(...rows,foot);box.hidden=false;
+      $('bar').value=games.length+run.jobs.reduce((n,w)=>n+w.a.whiteCp.length/(w.g.moves.length+1),0);
+    }
     while(queued()?next()>=0:games.length<goal()){
       check();
       if(queued()&&run.id!==run.batch[next()].id)await switchFile(next());
       check();
-      if(!run.work){
-        if(!run.pending.length){
-          if(run.frozen)throw Error('Неполная сохранённая выборка.');
-          await sample(run,games,request,save,history);
-        }
-        check();
-        const g=run.pending.shift(),a=run.reuse?g.savedAnalysis:emptyAnalysis();
-        if(run.reuse)delete g.savedAnalysis;
-        run.work={g,a};await save();draw();
-      }
-      const {g,a}=run.work,fens=replay(g),title=g.players.map(p=>p.name).join(' — ');
-      if(!run.reuse){
-        const work=run.work;
-        a.workerLoad=pool.stats.speed;
-        status(title+' · Stockfish · '+a.whiteCp.length+' / '+fens.length);
-        const pending=Array.from({length:fens.length-a.whiteCp.length},(_,k)=>a.whiteCp.length+k);
-        await pool.pass(fens,pending,run.options.limits,async(i,r)=>{
-          check();appendScore(a,r,i);
-          status(title+' · Stockfish · '+(i+1)+' / '+fens.length);
-          $('bar').value=games.length+a.whiteCp.length/fens.length;
-          showRate();if(i%5===4)await save();
-        });
-        check();showRate();
-        if(run.options.smart){
-          if(!work.targets){
-            work.targets=deepTargets(g.moves,a,run.options.threshold);
-            work.next=0;await save();
-          }
-          const progress=()=>status(title+' · Углубляю · '+work.next+' / '+work.targets.length);
-          progress();
-          await pool.pass(fens,work.targets.slice(work.next),run.options.deep,async(i,r)=>{
-            check();replaceScore(a,r,i);work.next++;progress();showRate();await save();
-          });
-          check();showRate();
-        }
-      }
-      status(title+' · Проверяю ситуации и слабости…');
-      const game=await finishGame(g,a,fens,catalog,active);check();
-      if(!game)throw Error('Разбор не завершён.');
-      const work=run.work;run.work=null;
-      try{await save(game);}catch(e){run.work=work;throw e;}
-      games.push(game);showRate();
-      if(queued())counts[run.batch.findIndex(x=>x.id===run.id)]=games.length;
-      draw();
+      await processQueue({run,games,pool,active,fill:list=>sample(run,list,(...args)=>{
+        if(cancelled)throw Error('Пауза');
+        return request(...args);
+      },checkpoint,registry),cancel:()=>{cancelled=true;controller?.abort();stopEngine();reviewer.stop();},
+        save:checkpoint,complete:completeGame,analyze:reviewer.analyze,progress});
+      check();showRate();
     }
     message=complete();
   }catch(e){
@@ -407,7 +412,12 @@ async function start(fresh){
     }
     message=halt?'Пауза. Можно продолжить.':e.message;}
   finally{
-    releaseEngine();lock?.release().catch(()=>{});lock=null;
+    if(!run.reuse&&pool.slots.some(s=>s.busy)){
+      showRate();
+      const avg=pool.slots.reduce((t,s)=>t+pool.usage(s),0)/pool.slots.length;
+      $('pace').textContent+=' · занятость '+Math.round(avg*100)+'%';
+    }
+    reviewer?.stop();reviewer=null;$('lanes').hidden=true;releaseEngine();lock?.release().catch(()=>{});lock=null;
     if(!halt)remember(null);
     try{await save();}catch{remember(null);message='Не удалось сохранить прогресс. Скачай готовые партии до закрытия вкладки.';}
     busy=false;draw();status(message);

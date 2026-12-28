@@ -2,7 +2,7 @@
 // reuse games; only new sampling uses the atomic claims below.
 export const HISTORY='used-games';
 export function studyIds(run){
-  return new Set([...(run.collection||[]),...(run.pending||[]),run.work?.g]
+  return new Set([...(run.collection||[]),...(run.pending||[]),run.work?.g,...(run.jobs||[]).map(w=>w.g)]
     .map(g=>g?.id).filter(id=>typeof id==='string'&&id));
 }
 export function recordIds(tx,ids){
