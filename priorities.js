@@ -13,6 +13,7 @@ export const reference={
   method:'Primary cause only. Sum practical losses per family per player-game capped at 4, per 100 decisions. Linear fit of seven equal-weight bands. Exploratory 95% percentile interval by game within band, 4000 resamples.',
   awareness:{mean:5.69826214,slope:-.54589177,interval:[-.76326,-.33293],rates:[7.57,6.69,6.67,4.67,5.50,4.38,4.40]}
 };
+const auditLabels={materialLossV7:'Потеря материала в продолжении',missedGainV7:'Упущенная материальная выгода',pawnLossV7:'Вероятная потеря единицы материала',missedPawnV7:'Вероятный недобор единицы материала'};
 const tips={
   ignoredThreat:'После хода соперника проверь, какая фигура осталась под ударом.',
   hanging:'Перед ходом проверь, может ли соперник выгодно взять фигуру на новом поле.',
@@ -56,7 +57,7 @@ function repeatStats(list){
     }
     for(const [cause,e] of hits){
       const k=family(e);
-      if(!causes.has(cause))causes.set(cause,{cause,family:k,label:CAUSES[cause][1],tip:tips[cause]||tips[k],
+      if(!causes.has(cause))causes.set(cause,{cause,family:k,label:auditLabels[cause]??CAUSES[cause][1],tip:tips[cause]||tips[k],
         games:0,recent:0,older:0,score:0,examples:[]});
       const p=causes.get(cause);
       p.games++;p[index<mid?'recent':'older']++;

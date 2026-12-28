@@ -74,7 +74,7 @@ test('summary and JSON isolate target and preserve both raw colors',async()=>{
  [0,0,0,0,0,900,0].forEach((cp,i)=>appendScore(a,{cp,best:best[i],mpv:[[best[i],cp]]},i));
  const r=await finishGame(g,a,replay(g),null);
  const data=exportStudy({...newStudy(single),target:'testa'},[r]);
- assert.equal(data.schema,"last-plan.research.v9");
+ assert.equal(data.schema,"last-plan.research.v10");
  assert.equal(data.summary.realization.total.objectiveWeight,data.summary.weaknesses.totalWeight);
  assert.equal(data.opponents.realization.total.errors,data.opponents.weaknesses.errors);
  assert.ok(data.games[0].sides.flatMap(s=>s.weaknesses.errors).every(e=>e.realization));
@@ -473,4 +473,60 @@ test('pawn material evidence needs two settled and legal engine continuations',(
  assert.equal(lineEvidence({...p,replyLine:null}),null);
  assert.equal(lineEvidence({...p,bestLine:['e1e5','h7h6']}),null);
  assert.equal(lineEvidence({...p,bestLine:['e1e5','a1a2','e5a5','h8g7']}),null);
+});
+
+import {savedRuns} from './research-batch.js';
+import {material,extension,decision as decisionV7,compareVersions} from './detector-v7.js';
+import {Chess as BoardV7} from './vendor/chess.js';
+test('v7 replays both lines from black POV, keeps v6 and excludes incomplete evidence',()=>{
+ const fen='r1q1k1r1/5p1p/3Qpp2/1p6/3N4/2P5/1P3PPP/3R1RK1 b q - 1 21';
+ const e={ply:1,loss:6.4,best:'c8d7',played:'c8b7',reply:'d4c6',cause:'unknown',weight:2,realization:{practicalWeight:1}};
+ const a={whiteCp:[0,633,1559],mpv:[[],[['c8d7',-633]]],pv:[null,
+  'c8d7 d6f4 d7b7 g2g3 e8c8 d1a1 e6e5'.split(' '),'d4c6 b7c7 d6c7 e8f8 f1e1 g8g4 f2f3'.split(' ')]};
+ const m=material(e,a,fen);
+ assert.equal(m.delta,9);assert.equal(m.verified,true);assert.equal(m.candidate,'materialLossV7');
+ assert.equal(material({...e,loss:4.99},a,fen).status,'ineligible');
+ assert.equal(material(e,{...a,pv:[]},fen).status,'missingPV');
+ assert.equal(material({...e,reply:'a1a2'},a,fen).status,'invalidPV');
+ const game={sides:[{weaknesses:{decisions:2,errors:[e]}}],v7:{version:7,sides:[{decisions:{},errors:[{ply:1,level:'B',material:m}]}]}};
+ const copy=structuredClone(game),c=compareVersions([game,{}]);
+ assert.equal(c.covered,1);assert.equal(c.versions.v6.unknown,1);
+ for(const key of ['v7-A','v7-B','v7-C']){
+  const r=c.versions[key];assert.equal(r.unknown,0);assert.equal(r.weight,2);assert.equal(r.practical,1);
+ }
+ m.strict=m.verified=false;
+ assert.equal(compareVersions([game]).versions['v7-A'].unknown,1);
+ assert.equal(compareVersions([game]).versions['v7-B'].unknown,0);
+ m.strict=m.verified=true;assert.deepEqual(game,copy);
+});
+test('extension respects forced replies, terminal positions and restores the board on abort',()=>{
+ const b=new BoardV7('4k3/8/8/8/8/8/4r3/4K3 w - - 0 1'),fen=b.fen();
+ assert.throws(()=>extension(b,4,1),/budget/);assert.equal(b.fen(),fen);
+ assert.throws(()=>extension(b,4),/terminal/);assert.equal(b.fen(),fen);
+ assert.equal(extension(b,0).open,true);
+ assert.equal(decisionV7([['a',0],['b',-200]],12).kind,'equality');
+ assert.equal(decisionV7([['a',250],['b',0]],12).kind,'advantage');
+ assert.equal(decisionV7([['a',10]],12).kind,'insufficient');
+});
+test('reprocess saved JSON and ZIP in order, ignore stale classifications, reject incomplete data',async()=>{
+ const g=parseGame(raw),a=emptyAnalysis();
+ const best=['e2e4','e7e5','d1h5','g8f6','h5e5','f6h5','h5e5'];
+ [0,0,0,0,0,900,0].forEach((cp,i)=>appendScore(a,{cp,best:best[i],mpv:[[best[i],cp]]},i));
+ const r=await finishGame(g,a,replay(g),null);
+ const data=exportStudy(newStudy({...o,single:false,names:[],count:1}),[r]);
+ const file=()=>new File([JSON.stringify(data)],'run.json');
+ const zip=await reportsZip([{name:'report.json',count:1}],()=>data);
+ const runs=await savedRuns([file(),new File([zip],'runs.zip')]);
+ assert.equal(runs.length,2);
+ for(const run of runs){
+  assert.ok(run.frozen&&run.reuse&&!run.options.smart);
+  const x=run.pending[0],scores=x.savedAnalysis;delete x.savedAnalysis;
+  assert.equal(scores.cls,undefined);assert.equal(x.v7,undefined);
+  assert.deepEqual((await finishGame(x,scores,replay(x),null)).v7,r.v7);
+ }
+ const bytes=new Uint8Array(await zip.arrayBuffer()),view=new DataView(bytes.buffer);
+ bytes[view.getUint32(bytes.length-6,true)+16]^=1;
+ await assert.rejects(savedRuns([new File([bytes],'bad.zip')]),/ZIP/);
+ data.games[0].analysis.whiteCp.pop();
+ await assert.rejects(savedRuns([file()]),/оценки/);
 });

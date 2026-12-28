@@ -1,10 +1,11 @@
-import {families} from './priorities.js?v=1';
-import {replaceScore,replay,emptyAnalysis,appendScore,finishGame,summary,opponentSummary,exportStudy} from './research-core.js?v=10';
+import {compareVersions} from './detector-v7.js?v=1';
+import {families} from './priorities.js?v=2';
+import {replaceScore,replay,emptyAnalysis,appendScore,finishGame,summary,opponentSummary,exportStudy} from './research-core.js?v=11';
 import {deepTargets,readyBook,stopEngine,releaseEngine,evaluate} from './research-engine.js?v=4';
 import {openingCatalog} from './openings.js?v=3';
 import {GROUPS,CAUSES} from './weaknesses.js?v=8';
-import {readFiles,batchRuns,nextIndex,reportsZip} from './research-batch.js?v=5';
-import {bandCounts,splitBands,sample,newStudy,collect,fromCollection,exportCollection} from './research-sample.js?v=10';
+import {savedRuns,readFiles,batchRuns,nextIndex,reportsZip} from './research-batch.js?v=6';
+import {bandCounts,splitBands,sample,newStudy,collect,fromCollection,exportCollection} from './research-sample.js?v=11';
 const $=id=>document.getElementById(id),status=s=>$('status').textContent=s;
 const result=req=>new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error);});
 let counts=[],preparing=false;
@@ -28,7 +29,7 @@ function controls(){
   $('zip').hidden=!queued()||next()>=0;
   $('zip').disabled=busy;
   $('analyze').textContent=raw&&run.batch?'Анализировать все файлы ('+run.batch.length+')':'Анализировать выборку';
-  $('file').disabled=$('collect').disabled=$('history').disabled=$('start').disabled=busy;
+  $('savedReports').disabled=$('file').disabled=$('collect').disabled=$('history').disabled=$('start').disabled=busy;
   $('savedSettings').hidden=!raw;
   $('savedDepth').disabled=busy;
   if(raw&&run.options.perBand)$('analyze').textContent='Анализировать собранные группы';
@@ -79,6 +80,30 @@ function draw(){
     const practical=document.createElement('details'),title=document.createElement('summary');
     title.textContent='Реализация ошибок · эксперимент';practical.append(title);
     const pct=v=>v==null?'—':(100*v).toFixed(1)+'%';
+    const experimentV7=compareVersions(games,run.target),panel=document.createElement('details');
+    const heading=document.createElement('summary');
+    heading.textContent='Сравнение v6 и v7 · '+experimentV7.covered+' / '+n+' партий';
+    panel.append(heading);box.append(panel);
+    const auditNote=text=>{const el=document.createElement('p');el.textContent=text;panel.append(el);};
+    if(experimentV7.covered<n)auditNote('Для старых партий скачай отчёт и выбери «Пересчитать без Stockfish». Сравниваются только партии с v7.');
+    if(experimentV7.covered){
+      auditNote('Без причины по количеству, объективному весу и весу с учётом реализации. Все новые причины экспериментальные.');
+      for(const [key,v] of Object.entries(experimentV7.versions)){
+        line(key+' · '+v.unknown+' из '+v.errors,[v.unknownRate,v.weightRate,v.practicalRate].map(pct).join(' · '),panel);
+      }
+      auditNote('A — разница от двух пешек при потере от 5 п. п. B также учитывает одну пешку при потере от 10 п. п. C требует дополнительных проверок для A.');
+      line('Новых причин в A / B / C',['A','B','C'].map(k=>experimentV7.versions['v7-'+k].added).join(' / '),panel);
+      line('Обратные случаи ≥2 / ровно 1',experimentV7.reverseStrict+' / '+experimentV7.reverseExtra,panel);
+      line('Нет вариантов движка',experimentV7.statuses.missingPV||0,panel);
+      line('Нестабильные / смешанные',(experimentV7.statuses.unstable||0)+' / '+(experimentV7.statuses.mixed||0),panel);
+      line('Признак есть и у хорошего хода',experimentV7.alternatives.shared+' из '+experimentV7.alternatives.checked,panel);
+      auditNote('Ошибки среди решений по просмотренным ходам движка');
+      const labels={equality:'Удержать равенство',defense:'Единственная защита',advantage:'Сохранить перевес',precise:'Один точный ход',several:'Несколько ходов',wide:'Широкий выбор',insufficient:'Недостаточно вариантов'};
+      for(const [k,b] of Object.entries(experimentV7.decisions))line(labels[k],b.errors+' / '+b.positions,panel);
+      auditNote('Вес на 100 решений · v6 / A / B / C');
+      for(const [k,label] of Object.entries(families))line(label,Object.values(experimentV7.versions).map(v=>v.rates[k]?.toFixed(2)??'—').join(' / '),panel);
+      if(run.target)for(const [k,v] of Object.entries(experimentV7.versions))line(k,v.priorities.map(p=>p.label).join(' · ')||'Нет повторов',panel);
+    }
     line('Есть ответ соперника',total.observed+' / '+total.errors,practical);
     line('Вернулось ≥90% потери сразу',total.statuses.immediate||0,practical);
     line('Вернулось ≥90% на 2–3-м ответе',total.statuses.returned||0,practical);
@@ -196,7 +221,7 @@ function draw(){
   controls();
 }
 function option(r){
-  return new Option(new Date(r.started).toLocaleString('ru',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+' · '+(r.collection?'Выборка ('+r.collection.length+')':'Анализ')+' · '+(r.target?r.target+' · ':'')+r.options.label+(r.fileName?' · '+r.fileName:''),r.id);
+  return new Option(new Date(r.started).toLocaleString('ru',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+' · '+(r.collection?'Выборка ('+r.collection.length+')':r.reuse?'Пересчёт':'Анализ')+' · '+(r.target?r.target+' · ':'')+r.options.label+(r.fileName?' · '+r.fileName:''),r.id);
 }
 async function loadStudy(id){
   const tx=db.transaction(['runs','games']);
@@ -291,17 +316,19 @@ async function start(fresh){
           await sample(run,games,request,save);
         }
         check();
-        run.work={g:run.pending.shift(),a:emptyAnalysis()};await save();draw();
+        const g=run.pending.shift(),a=run.reuse?g.savedAnalysis:emptyAnalysis();
+        if(run.reuse)delete g.savedAnalysis;
+        run.work={g,a};await save();draw();
       }
       const {g,a}=run.work,fens=replay(g),title=g.players.map(p=>p.name).join(' — ');
-      for(let i=a.whiteCp.length;i<fens.length;i++){
+      for(let i=a.whiteCp.length;!run.reuse&&i<fens.length;i++){
         check();status(title+' · Stockfish · '+(i+1)+' / '+fens.length);
         const r=await evaluate(fens[i],run.options.limits);check();
         appendScore(a,r,i);
         $('bar').value=games.length+a.whiteCp.length/fens.length;
         if(i%5===4)await save();
       }
-      if(run.options.smart){
+      if(!run.reuse&&run.options.smart){
         const work=run.work;
         if(!work.targets){
           work.targets=deepTargets(g.moves,a,run.options.threshold);
@@ -408,6 +435,14 @@ $('analyze').onclick=async()=>{
     const store=db.transaction('runs').objectStore('runs');
     const sources=await Promise.all(run.batch.map(x=>result(store.get(x.id))));
     await install(batchRuns(sources,depth));
+  }))start();
+};
+$('savedReports').onchange=async e=>{
+  const files=Array.from(e.target.files);e.target.value='';
+  if(!files.length||busy)return;
+  if(await prepareBatch(async()=>{
+    const rows=await savedRuns(files,(name,i)=>$('error').textContent='Проверяю отчёт '+i+' · '+name);
+    await install(rows);$('error').textContent='';
   }))start();
 };
 $('file').onchange=async e=>{

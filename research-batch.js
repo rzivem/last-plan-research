@@ -1,4 +1,4 @@
-import {importCollection,fromCollection} from './research-sample.js?v=10';
+import {importCollection,fromCollection} from './research-sample.js?v=11';
 
 export async function readFiles(files,progress=()=>{}){
   const sources=[];
@@ -71,4 +71,94 @@ export async function reportsZip(batch,getReport,suffix='report'){
     if(offset+size>=0xffffffff)throw Error('Архив превышает лимит ZIP 4 ГБ.');
   }
   return new Blob([...parts,...directory,header([0x06054b50],0,0,batch.length,batch.length,[size],[offset],0)],{type:'application/zip'});
+}
+
+// ZIP32, no disk extraction. Check declared sizes before inflating and enforce
+// them on the stream too. A malformed queue must not be partially installed.
+const limit=100*1024*1024;
+async function inflate(bytes,size){
+  let stream;
+  try{stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));}
+  catch{throw Error('Распакуй ZIP и выбери JSON отдельно в этом браузере.');}
+  const out=new Uint8Array(size),reader=stream.getReader();
+  let at=0;
+  while(true){
+    const {value,done}=await reader.read();
+    if(done)break;
+    if(at+value.length>size){await reader.cancel();throw Error('Превышен размер ZIP.');}
+    out.set(value,at);at+=value.length;
+  }
+  if(at!==size)throw Error('Неполный файл в ZIP.');
+  return out;
+}
+async function* documents(file,budget){
+  if(file.size>limit)throw Error('Файл больше 100 МБ.');
+  const reserve=size=>{
+    if(size>limit||(budget.bytes+=size)>limit||++budget.count>200)
+      throw Error('Выбери до 200 отчётов общим размером до 100 МБ после распаковки.');
+  };
+  if(!/\.zip$/i.test(file.name)){
+    reserve(file.size);yield [file.name,await file.text()];return;
+  }
+  const bytes=new Uint8Array(await file.arrayBuffer()),view=new DataView(bytes.buffer);
+  const u16=i=>view.getUint16(i,true),u32=i=>view.getUint32(i,true);
+  const decoder=new TextDecoder('utf-8',{fatal:true});
+  const bad=()=>{throw Error('Повреждённый или неподдерживаемый ZIP. Нужен ZIP32 без пароля.');};
+  let end=bytes.length-22;
+  for(;end>=Math.max(0,bytes.length-65557);end--)
+    if(u32(end)===0x06054b50&&end+22+u16(end+20)===bytes.length)break;
+  if(end<Math.max(0,bytes.length-65557)||u32(end+4)||u16(end+8)!==u16(end+10))bad();
+  let p=u32(end+16),found=0;
+  const dir=p;
+  if(p+u32(end+12)!==end||u16(end+10)>1000)bad();
+  for(let i=0;i<u16(end+10);i++){
+    if(p+46>end||u32(p)!==0x02014b50)bad();
+    const flags=u16(p+8),method=u16(p+10),crc=u32(p+16),packed=u32(p+20),size=u32(p+24);
+    const n=u16(p+28),offset=u32(p+42),name=decoder.decode(bytes.subarray(p+46,p+46+n));
+    p+=46+n+u16(p+30)+u16(p+32);
+    if(p>end)bad();
+    if(!/\.json$/i.test(name)||name.startsWith('__MACOSX/')||/(^|\/)\._/.test(name))continue;
+    if(flags&1||![0,8].includes(method)||offset+30>dir||u32(offset)!==0x04034b50||
+       u16(offset+8)!==method||u16(offset+6)&1)bad();
+    reserve(size);
+    const start=offset+30+u16(offset+26)+u16(offset+28);
+    if(start+packed>dir||!method&&packed!==size)bad();
+    const data=bytes.subarray(start,start+packed),raw=method?await inflate(data,size):data;
+    if(crc32(raw)!==crc)bad();
+    found++;yield [name.split('/').pop(),decoder.decode(raw)];
+  }
+  if(!found)throw Error('В архиве нет отчётов JSON.');
+}
+
+export async function savedRuns(files,progress=()=>{}){
+  const runs=[],budget={count:0,bytes:0};
+  for(const file of files){
+    let label=file.name;
+    try{
+      for await(const [name,text] of documents(file,budget)){
+        label=name;progress(name,runs.length+1);
+        await new Promise(resolve=>setTimeout(resolve,0));
+        const data=JSON.parse(text.replace(/^\uFEFF/,''));
+        if(!/^last-plan\.research\.v(?:[2-9]|10)$/.test(data?.schema))
+          throw Error('Для пересчёта нужен отчёт исследования с оценками Stockfish. Для исходных партий выбери обычный анализ.');
+        const src=importCollection(data),r=fromCollection(src,{smart:false});
+        r.reuse=true;r.fileName=name;r.options.sourceSchema=data.schema;
+        r.options.sourceDepth=data.parameters.sourceDepth??{limits:data.parameters.limits,deep:data.parameters.deep,smart:data.parameters.smart};
+        for(const [i,g] of r.pending.entries()){
+          const a=data.games[i].analysis,n=g.moves.length+1;
+          if(!(a?.v>=3)||![a.whiteCp,a.best,a.mpv].every(l=>Array.isArray(l)&&l.length===n)||
+             a.whiteCp.some(x=>!Number.isFinite(x)||Math.abs(x)>100000)||
+             a.mpv.some((l,j)=>!Array.isArray(l)||l.length>5||l.some(x=>!Array.isArray(x)||typeof x[0]!=='string'||!Number.isFinite(x[1]))||
+              (l.length?l[0][0]!==a.best[j]||l[0][1]!==a.whiteCp[j]*(j%2?-1:1):a.best[j]!=null))||
+             (a.pv!=null&&(!Array.isArray(a.pv)||a.pv.length!==n||a.pv.some(l=>l!=null&&(!Array.isArray(l)||l.length>7||l.some(u=>typeof u!=='string'))))))
+            throw Error('Неполные или некорректные оценки в партии '+(i+1)+'.');
+          g.savedAnalysis=Object.fromEntries(['v','whiteCp','best','mpv','pv','depth','milliseconds','refined']
+            .filter(k=>a[k]!=null).map(k=>[k,a[k]]));
+        }
+        runs.push(r);
+      }
+    }catch(e){throw Error(label+' — '+e.message);}
+  }
+  if(!runs.length)throw Error('Выбери отчёт JSON или ZIP.');
+  return link(runs);
 }

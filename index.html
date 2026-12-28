@@ -14,7 +14,7 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 </style></head>
 <body><main><a href="https://rzivem.github.io/last-plan/">‹ Last Plan</a>
 <h1>Исследования партий</h1>
-<small>Детектор 6 · реализация ошибок v2</small>
+<small>Детектор v7 · сравнение с v6 · реализация ошибок v2</small>
 <section id="panel" hidden>
 <h2>Исследования и выборки</h2><select id="history" aria-label="Сохранённые исследования"></select>
 <small id="batch"></small><div id="info"></div><progress id="bar" value="0" max="1"></progress>
@@ -24,7 +24,10 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <div id="savedSettings" hidden><label>Глубина для выбранных партий<select id="savedDepth"></select></label><button id="analyze" class="primary">Анализировать выборку</button></div>
 <button id="zip" class="primary" hidden>Скачать все отчёты (ZIP)</button><div id="stats"></div>
 </section>
-<section><label>Выборки или отчёты Last Plan<input id="file" type="file" multiple accept=".json,application/json" disabled></label><small>Можно выбрать несколько JSON. Файлы будут разобраны по очереди с общей глубиной. Из отчётов берутся только партии.</small></section>
+<section><h2>Пересчитать без Stockfish</h2>
+<label>Готовые отчёты Last Plan<input id="savedReports" type="file" multiple accept=".json,.zip,application/json,application/zip" disabled></label>
+<small>Выбери JSON или ZIP до 100 МБ после распаковки. Пересчёт начнётся сразу в новой записи. Если в отчёте нет вариантов движка, часть проверок будет пропущена.</small></section>
+<section><label>Заново проанализировать со Stockfish<input id="file" type="file" multiple accept=".json,application/json" disabled></label><small>Можно выбрать несколько JSON. Файлы будут разобраны по очереди с общей глубиной. Из отчётов берутся только партии.</small></section>
 <form id="form">
 <h2>Новое исследование</h2>
 <div class="grid">
@@ -54,4 +57,4 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <p>Только рейтинговые партии в обычные шахматы. <span id="hint">Рейтинг обоих проверяется на момент игры.</span> Партии выбираются случайно из недавних архивов игроков из открытых списков Chess.com и их соперников. У игроков разные шансы попасть в выборку.</p>
 </form>
 <p>Оставь вкладку открытой и экран включённым. При сворачивании анализ встанет на паузу. Данные хранятся в этом браузере отдельно от профиля. Скачай JSON до очистки данных сайта.</p>
-</main><script type="module" src="./research.js?v=11"></script></body></html>
+</main><script type="module" src="./research.js?v=12"></script></body></html>
