@@ -1,5 +1,5 @@
 import {HISTORY,studyIds,recordIds,upgradeHistory,gameHistory} from './research-history.js?v=1';
-import {createPool,speeds} from './research-pool.js?v=1';
+import {createPool,speeds} from './research-pool.js?v=2';
 import {compareVersions} from './detector-v7.js?v=1';
 import {families} from './priorities.js?v=2';
 import {replaceScore,replay,emptyAnalysis,appendScore,finishGame,summary,opponentSummary,exportStudy} from './research-core.js?v=12';
@@ -318,12 +318,16 @@ async function start(fresh){
   if(busy)return;
   remember(null);hiddenRun=false;
   busy=true;halt=false;budget=100;controls();
-  const pool=createPool(+$('speed').value,active),started=Date.now();
-  let finished=0;
+  const pool=createPool(+$('speed').value,active);
   function showRate(){
-    const rate=finished?(3600000*finished/Math.max(1,Date.now()-started)).toFixed(1)+' партий/ч':'Считаю скорость…';
-    $('pace').textContent=rate+(run.reuse?' · пересчёт':(' · из кэша '+pool.stats.hits+
-      (pool.stats.limited?' · нагрузка снижена после сбоя':pool.cooling?' · второй движок отдыхает':'')));
+    const measure=pool.rate;
+    if(run.reuse){$('pace').textContent='Пересчёт без Stockfish';return;}
+    const number=x=>x.toLocaleString('ru',{minimumFractionDigits:2,maximumFractionDigits:2});
+    const ratio=measure?.factor!=null?number(measure.factor)+' отн. ходов/с · ×1 = 1':
+      measure?.calibrating?'Замер обычной скорости ×1…':'Считаю скорость…';
+    const absolute=measure?.rate!=null?' · '+number(measure.rate)+' ходов/с':'';
+    $('pace').textContent=ratio+absolute+' · из кэша '+pool.stats.hits+
+      (pool.stats.limited?' · нагрузка снижена после сбоя':pool.cooling?' · второй движок отдыхает':'');
   }
   $('pace').textContent='';
   $('error').textContent='';
@@ -371,9 +375,9 @@ async function start(fresh){
           check();appendScore(a,r,i);
           status(title+' · Stockfish · '+(i+1)+' / '+fens.length);
           $('bar').value=games.length+a.whiteCp.length/fens.length;
-          if(i%5===4){showRate();await save();}
+          showRate();if(i%5===4)await save();
         });
-        check();
+        check();showRate();
         if(run.options.smart){
           if(!work.targets){
             work.targets=deepTargets(g.moves,a,run.options.threshold);
@@ -382,9 +386,9 @@ async function start(fresh){
           const progress=()=>status(title+' · Углубляю · '+work.next+' / '+work.targets.length);
           progress();
           await pool.pass(fens,work.targets.slice(work.next),run.options.deep,async(i,r)=>{
-            check();replaceScore(a,r,i);work.next++;progress();await save();
+            check();replaceScore(a,r,i);work.next++;progress();showRate();await save();
           });
-          check();
+          check();showRate();
         }
       }
       status(title+' · Проверяю ситуации и слабости…');
@@ -392,7 +396,7 @@ async function start(fresh){
       if(!game)throw Error('Разбор не завершён.');
       const work=run.work;run.work=null;
       try{await save(game);}catch(e){run.work=work;throw e;}
-      games.push(game);finished++;showRate();
+      games.push(game);showRate();
       if(queued())counts[run.batch.findIndex(x=>x.id===run.id)]=games.length;
       draw();
     }

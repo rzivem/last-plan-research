@@ -53,3 +53,62 @@ test('pause cancels five cold workers without waiting for their startup timeouts
   assert.deepEqual(await Promise.all(jobs),Array(5).fill(null));assert.equal(stopped,5);
  }finally{globalThis.Worker=old;}
 });
+
+import {speedMeter} from './research-speed.js';
+test('relative rate measures two simultaneous completions against a single-worker reference',()=>{
+ let time=0;
+ const m=speedMeter(2,()=>time);
+ assert.equal(m.calibrationSize(limits),10);
+ m.begin(limits,true);
+ // Cold startup must not pollute the reference.
+ time+=5000;m.fresh();
+ for(let i=0;i<9;i++){time+=100;m.fresh();}
+ m.end();
+ assert.equal(m.calibrationSize(limits),0);
+ time+=60000; // archive lookup / detector / pause between passes
+ m.begin(limits,false);
+ for(let i=0;i<4;i++){time+=100;m.fresh();m.fresh();}
+ m.end();
+ assert.equal(m.reading.factor,2);
+ assert.equal(m.reading.rate,20);
+ const deep={d:14,t:1000};
+ assert.equal(m.calibrationSize(deep),10);
+ m.begin(deep,true);
+ for(let i=0;i<10;i++){time+=1000;m.fresh();}
+ m.end();
+ m.begin(deep,false);
+ time+=1000;m.fresh();m.fresh();m.end();
+ assert.equal(m.reading.factor,2);
+ assert.equal(m.reading.rate,2);
+});
+test('single-worker mode is always one, and empty cached passes do not create a rate',()=>{
+ let time=0;
+ const m=speedMeter(1,()=>time);
+ assert.equal(m.calibrationSize(limits),0);
+ m.begin(limits,false);time+=100;m.end();
+ assert.equal(m.reading,null);
+ m.begin(limits,false);time+=50;m.fresh();time+=50;m.fresh();m.end();
+ assert.equal(m.reading.factor,1);
+ assert.equal(m.reading.rate,20);
+});
+test('calibration reuses actual evaluations and updates after the reference ages',async()=>{
+ let time=0,calls=0;
+ const pool=createPool(5,()=>true,async i=>{calls++;time+=20;return {cp:i};},()=>{},()=>time);
+ const list=Array.from({length:36},(_,i)=>i);
+ const got=[];
+ await pool.pass(list,list,limits,(i,r)=>{assert.equal(i,r.cp);got.push(i);});
+ assert.deepEqual(got,list);
+ assert.equal(calls,list.length);
+ assert.ok(Number.isFinite(pool.rate.factor));
+ const first=pool.rate;
+ await pool.pass(list,list,limits,()=>{});
+ assert.equal(calls,list.length);
+ assert.equal(pool.rate.factor,first.factor);
+ assert.equal(pool.stats.hits,list.length);
+ let t=0;
+ const m=speedMeter(2,()=>t);
+ m.begin(limits,true);for(let i=0;i<10;i++){t+=100;m.fresh();}
+ m.end();
+ m.begin(limits,false);for(let i=0;i<240;i++){t+=50;m.fresh();}
+ m.end();assert.equal(m.calibrationSize(limits),8);
+});

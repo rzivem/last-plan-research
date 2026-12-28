@@ -1,10 +1,11 @@
 import {evaluate,retire} from './research-engine.js?v=5';
+import {speedMeter} from './research-speed.js?v=1';
 
 export const speeds=[1,1.5,2,3,4,5];
 export function createPool(speed,active,search=evaluate,close=retire,now=()=>performance.now()){
   const cache=new Map(),disabled=new Set(),pace=[];
   const stats={speed:speeds.includes(speed)?speed:1,hits:0,limited:false};
-  const width=Math.ceil(stats.speed);
+  const width=Math.ceil(stats.speed),meter=speedMeter(stats.speed,now);
   function retireSlot(slot){
     disabled.add(slot);close(slot);stats.limited=true;
   }
@@ -19,7 +20,9 @@ export function createPool(speed,active,search=evaluate,close=retire,now=()=>per
     if(baseline&&avg<baseline*.8)coolUntil=now()+60000;
     baseline=baseline?baseline*.8+avg*.2:avg;
   }
-  async function pass(fens,indices,limits,commit){
+  async function runPass(fens,indices,limits,commit,nworkers,reference){
+    if(!indices.length)return;
+    meter.begin(limits,reference);
     const ready=new Map();
     let next=0,written=0,failed=null,flush=Promise.resolve(),wake;
     const done=new Promise(resolve=>wake=resolve);
@@ -40,6 +43,7 @@ export function createPool(speed,active,search=evaluate,close=retire,now=()=>per
           }
           if(!active()||failed)return;
           if(!r)throw Error('Неполная оценка Stockfish');
+          if(!r.terminal)meter.fresh();
           if(slot===1&&stats.speed===1.5)delay=Math.min(limits.t,now()-start);
           if(!slot)monitor(r,limits);
           if(cache.size>=4096)cache.delete(cache.keys().next().value);
@@ -63,10 +67,21 @@ export function createPool(speed,active,search=evaluate,close=retire,now=()=>per
         }
       }
     }
-    await Promise.all(Array.from({length:Math.min(width,indices.length)},(_,slot)=>
-      worker(slot).catch(e=>{failed??=e;}).finally(()=>{if(!slot)wake();})));
-    if(failed)throw failed;
-    if(active()&&written!==indices.length)throw Error('Не все позиции рассчитаны.');
+    try{
+      await Promise.all(Array.from({length:Math.min(nworkers,indices.length)},(_,slot)=>
+        worker(slot).catch(e=>{failed??=e;}).finally(()=>{if(!slot)wake();})));
+      if(failed)throw failed;
+      if(active()&&written!==indices.length)throw Error('Не все позиции рассчитаны.');
+    }finally{meter.end();}
   }
-  return {pass,stats,get cooling(){return now()<coolUntil;}};
+  async function pass(fens,indices,limits,commit){
+    let done=0;
+    while(active()&&done<indices.length){
+      const calibrate=meter.calibrationSize(limits);
+      const n=Math.min(indices.length-done,calibrate||meter.untilCalibration(limits));
+      await runPass(fens,indices.slice(done,done+n),limits,commit,calibrate?1:width,!!calibrate);
+      done+=n;
+    }
+  }
+  return {pass,stats,get rate(){return meter.reading;},get cooling(){return now()<coolUntil;}};
 }
