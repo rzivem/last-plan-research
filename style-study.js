@@ -45,7 +45,7 @@ export function normalize(g,filter=[]){
         (a.whiteCp?.[i]==null||a.whiteCp[i]===(i%2?-1:1)*mpv[0][1])))){
         const d=depths?.[0]??old?.depth??a?.depth?.[i];
         roots[i]={mpv,depths,depth:Number.isInteger(d)&&d>0?d:0,source:'file',
-          stage:levels.some(l=>l.d===old?.stage)?old.stage:0,trail:old?.trail||[]};
+          stage:levels.some(l=>l.d===old?.stage)?old.stage:0,trail:Array.isArray(old?.trail)?old.trail.filter(t=>usable(t?.mpv,legal,t.depths)):[]};
       }
     }
     const m=c.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});
@@ -122,7 +122,7 @@ export function reason(g,i,d){
     if(state==='eligible'||state==='outside'||border)return border?'threshold':state;
     if(hash(g.moves.slice(0,i+1).join(' '))%20===0)return 'control';
   }
-  if(d===16&&(changed||border||r.sac))return changed?'changed':border?'threshold':'sacrifice';
+  if(d===16&&(changed||border||r.sac)&&state!=='decided')return changed?'changed':border?'threshold':'sacrifice';
   if(d===18&&changed&&r.stage===16)return 'unstable';
   return null;
 }
@@ -146,7 +146,7 @@ export async function processGame(g,pool,active,checkpoint,offline=false){
   if(!offline)for(const limits of levels){
     if(!active())return false;
     const d=limits.d;
-    if(d===16){
+    if(d===16&&indices.some(i=>g.roots[i]?.depth<16&&g.roots[i]?.stage<16)){
       const preliminary=await detect(g,active);
       if(!preliminary)return false;
       for(const s of preliminary)for(const [i,events] of Object.entries(s.events))
@@ -179,7 +179,7 @@ export async function processGame(g,pool,active,checkpoint,offline=false){
   return true;
 }
 export function summarize(games){
-  const players=new Map(),keys=new Map(),bands=new Map();
+  const players=new Map(),keys=new Map(),bands=new Map(),byClock=new Map();
   for(const g of games)for(const s of g.sides||[]){
     const p=g.players[s.j],name=p.name;
     const add=(map,key)=>{
@@ -187,6 +187,7 @@ export function summarize(games){
       map.get(key).push({rows:s.rows,j:s.j});
     };
     add(players,name);
+    add(byClock,name+' · '+(g.clock||'?'));
     if(p.rating>0)add(bands,g.clock+' · '+Math.floor(p.rating/100)*100);
     for(const row of s.rows)for(const id of new Set(row.choices.map(x=>x[2]).filter(Boolean))){
       const key=row.k+'/'+id;
@@ -199,5 +200,5 @@ export function summarize(games){
     return {games:list.length,white:list.filter(x=>!x.j).length,traits};
   }
   const groups=m=>Object.fromEntries([...m].map(([k,v])=>[k,aggregate(v)]));
-  return {players:groups(players),bands:groups(bands),keys:Object.fromEntries(keys)};
+  return {players:groups(players),byClock:groups(byClock),bands:groups(bands),keys:Object.fromEntries(keys)};
 }
