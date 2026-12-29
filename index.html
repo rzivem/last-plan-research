@@ -40,6 +40,11 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <button id="zip" class="primary" hidden>Скачать все отчёты (ZIP)</button><div id="stats"></div>
 </section>
 <section><h2>Углублённая проверка</h2>
+<label>Режим<select id="auditMode">
+<option value="extended" selected>Проверка расширенного детектора</option>
+<option value="full">Полная проверка</option>
+</select></label>
+<small id="focusHelp">Все материальные гипотезы и до 900 контрольных ходов на всю очередь. Выбери исходные ZIP вместе. Можно добавить JSON предыдущей проверки — готовые оценки будут использованы повторно.</small>
 <label>Отчёты с оценками · JSON или ZIP<input id="auditReports" type="file" multiple accept=".json,.zip,application/json,application/zip" disabled></label>
 <small>Сначала детектор проверит партии без запуска движка и покажет объём работы. Stockfish проверит спорные ходы и контрольные примеры после нажатия кнопки. Исходные файлы сохранятся.</small>
 <small role="status" id="planStatus"></small><button id="cancelPlan" hidden>Отменить подготовку</button></section>
@@ -79,4 +84,4 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <p>Только рейтинговые партии в обычные шахматы. <span id="hint">Рейтинг обоих проверяется на момент игры.</span> Партии выбираются случайно из недавних архивов игроков из открытых списков Chess.com и их соперников. У игроков разные шансы попасть в выборку.</p>
 </form>
 <p>Оставь вкладку открытой и экран включённым. Фоновая работа зависит от системы. Данные хранятся в этом браузере отдельно от профиля. Скачай JSON до очистки данных сайта.</p>
-</main><script type="module" src="./research.js?v=18"></script></body></html>
+</main><script type="module" src="./research.js?v=19"></script></body></html>

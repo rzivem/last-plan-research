@@ -1,3 +1,4 @@
+import {mergeReports,reusable,selectChecks,nextStage,disputed} from './research-focus.js?v=1';
 import {replay,replaceScore} from './research-core.js?v=14';
 
 // Time limits are ceilings, never evidence of achieved depth.
@@ -46,13 +47,15 @@ export function planGame(game){
     if(list.length)checks.push({i:pick(game.id+tag,list),reasons:[tag]});
   for(const x of checks){
     x.before=errors[x.i]??null;
+    x.phase=a.phase?.[x.i]??'unknown';
     const d=x.reasons.some(r=>!['multiPV','only','knownControl','cleanControl'].includes(r))?18:16;
     x.indices=[x.i,x.i+1].filter(i=>a.best[i]);
     for(const i of x.indices)requests.set(i,Math.max(d,requests.get(i)||0));
   }
   return {checks,requests:Array.from(requests,([i,d])=>({i,d}))};
 }
-export async function planBatch(rows,analyze,progress=()=>{}){
+export async function planBatch(rows,analyze,progress=()=>{},focused=false){
+  const history=focused?mergeReports(rows):null;
   const unique=new Map(),total=rows.reduce((n,r)=>n+r.pending.length,0);
   let done=0,checks=0;
   for(const r of rows){
@@ -61,21 +64,34 @@ export async function planBatch(rows,analyze,progress=()=>{}){
       progress(++done,total);
       const {savedAnalysis:a,...bare}=g;
       const game=await analyze({g:bare,a});
-      const plan=g.auditPlan=planGame(game),fens=replay(g);
-      checks+=plan.checks.length;
-      for(const q of plan.requests){
-        const key=fens[q.i],list=unique.get(key)||[];
-        list.push(q);unique.set(key,list);
-      }
+      g.auditPlan=planGame(game);
     }
   }
-  const preview={total,checks,unique:unique.size,ms:0,depths:{16:0,18:0}};
+  const strata=focused?selectChecks(rows):null;
+  for(const r of rows)for(const g of r.pending){
+    const plan=g.auditPlan;
+    checks+=plan.checks.length;
+    if(!plan.requests.length)continue;
+    const fens=replay(g);
+    for(const q of plan.requests){
+      const key=fens[q.i],list=unique.get(key)||[];
+      q.prior=reusable(history?.get(g.id)?.get(q.i),key);
+      list.push(q);unique.set(key,list);
+    }
+  }
+  const preview={total,checks,unique:unique.size,ms:0,depths:{16:0,18:0},focused,strata,reused:0};
   for(const list of unique.values()){
     const depth=list.reduce((n,x)=>Math.max(n,x.d),0);
-    for(const q of list){q.d=depth;if(list.length>1)q.shared=true;}
-    preview.ms+=limits[depth];preview.depths[depth]++;
+    const prior=list.reduce((best,q)=>(q.prior?.depth||0)>(best?.depth||0)?q.prior:best,undefined);
+    for(const q of list){q.d=depth;q.prior=prior;if(list.length>1)q.shared=true;}
+    if(prior)preview.reused++;
+    else preview.ms+=focused?4500:limits[depth];
+    preview.depths[depth]++;
   }
-  for(const r of rows)r.preview=preview;
+  for(const r of rows){
+    r.preview=preview;
+    if(focused)r.options.auditPlan=preview;
+  }
   return preview;
 }
 function oldScore(a,i){
@@ -131,12 +147,14 @@ async function pass(w,requests,ctx){
       check();
       const q=queue.shift(),{i,d}=q,key=d+' '+fens[i];
       progress(done,requests.length,d);
-      const r=cache.get(key)||await pool.compute(slot,fens[i],{d,t:limits[d],audit:true});
+      const reused=q.prior;
+      const t=ctx.run.preview?.focused&&d===16?4500:limits[d];
+      const r=reused||cache.get(key)||await pool.compute(slot,fens[i],{d,t,audit:true});
       check();
       if(!r){queue.push(q);return;}
       if(q.shared)cache.set(key,r);
       const x=w.results[i]??={original:oldScore(w.a,i),passes:[]};
-      x.passes.push({target:d,...r});
+      x.passes.push({...r,target:d,...(reused?{reused:true,sourceTarget:r.target}:{})});
       if(!r.terminal&&r.depth>=(x.used?.depth??w.a.depth?.[i]??0))x.used=r;
       if(++done%4===0)await save();
     }
@@ -148,7 +166,7 @@ async function pass(w,requests,ctx){
   }
 }
 export async function auditNext(ctx){
-  const {run,analyze,check,complete,save}=ctx;
+  const {run,analyze,check,save}=ctx;
   run.jobs??=[];
   if(!run.jobs.length){
     const {savedAnalysis:a,auditPlan:plan,...g}=run.pending.shift();
@@ -156,6 +174,34 @@ export async function auditNext(ctx){
   }
   const w=run.jobs[0];
   const detect=async()=>{check();const game=await analyze({g:w.g,a:patched(w)});check();return game;};
+  if(run.preview?.focused){
+    w.stage??={depth:16,requests:w.plan.requests};
+    while(true){
+      await pass(w,w.stage.requests,ctx);
+      const game=await detect();
+      const checks=assess(w,game);
+      const requested=new Set(w.stage.requests.map(q=>q.i));
+      for(const x of checks){
+        x.requested=x.indices.some(i=>requested.has(i));
+        if(x.outcome!=='inconclusive')x.outcome=disputed(x)?'changed':'stable';
+        x.errorRetained=x.before?!!x.after:null;
+        x.sameCandidate=x.before?.material?.candidate?x.before.material.candidate===x.after?.material?.candidate:null;
+      }
+      w.rounds??=[];
+      const requests=nextStage(checks,w.rounds.at(-1)?.checks,w.results,w.stage.depth);
+      w.rounds.push({depth:w.stage.depth,checks});
+      if(!requests.length){
+        for(const [j,x] of checks.entries()){
+          const first=w.rounds[0].checks[j];
+          x.firstFlags=first.flags;x.firstEvidence=first.after;
+          x.rounds=w.rounds.filter(r=>r.checks[j].requested).map(r=>({depth:r.depth,flags:r.checks[j].flags,after:r.checks[j].after}));
+        }
+        return finish(ctx,w,game,checks);
+      }
+      w.stage={depth:requests[0].d,requests};
+      await save();check();
+    }
+  }
   let game;
   if(!w.followup){
     await pass(w,w.plan.requests,ctx);
@@ -169,8 +215,12 @@ export async function auditNext(ctx){
     game=await detect();
   }
   const checks=assess(w,game).map((x,j)=>({...x,firstFlags:w.initial[j].flags,firstEvidence:w.initial[j].after}));
+  return finish(ctx,w,game,checks);
+}
+async function finish(ctx,w,game,checks){
+  const {check,complete}=ctx;
   const positions=Object.entries(w.results).map(([i,x])=>({i:+i,original:x.original,passes:x.passes,
     usedDepth:x.used?.depth??null}));
-  game.analysis.audit={version:1,checks,positions,workerLoad:ctx.pool.stats.speed};
+  game.analysis.audit={version:1,mode:ctx.run.preview?.focused?'extended':'full',checks,positions,workerLoad:ctx.pool.stats.speed};
   check();await complete(w,game);
 }
