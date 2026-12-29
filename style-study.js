@@ -1,12 +1,13 @@
 import {Chess} from './vendor/chess.js';
-import {prepare,aggregateStyle} from './style-v5.js?v=5';
+import {prepare,aggregateStyle} from './style-v6.js?v=6';
+import {aggregateStyle as v5Aggregate,prepare as prepare5} from './style-v5.js?v=5';
 import {aggregateStyle as legacyAggregate} from './style-v4.js?v=study1';
 import {documents} from './research-zip.js';
 
 export const schema='last-plan.style.v1';
 export const legacyLevels=[{d:10,t:120},{d:14,t:1000},{d:16,t:3500},{d:18,t:8000}];
 export const levels=[{d:10,t:120},{d:14,t:600},{d:16,t:1500}];
-export const detector='STYLE_V5';
+export const detector='STYLE_V6';
 const norm=s=>s.trim().toLowerCase();
 const tick=()=>new Promise(r=>setTimeout(r,0));
 const initial=new Chess().fen();
@@ -145,14 +146,14 @@ export function refinement(g,indices,sides,d){
   const cap=Math.max(0,Math.ceil(indices.length*(d===14 ? .25 : .05))-used);
   return jobs.sort((a,b)=>a.priority-b.priority||a.tie-b.tie).slice(0,cap);
 }
-export async function detect(g,active=()=>true){
+export async function detect(g,active=()=>true,old=false){
   const mpv=Array.from({length:g.moves.length},(_,i)=>g.targets.includes(i%2)?g.roots[i]?.mpv||[]:[]);
   const sides=[];
   for(const j of g.targets){
     const game={moves:g.moves,date:g.date,color:j?'black':'white',source:'study',termination:g.termination,
       resultRaw:g.resultRaw,result:g.resultRaw==='1/2-1/2'?'d':g.resultRaw===(j?'0-1':'1-0')?'w':'l',
       analysis:{v:4,mpv}};
-    if(!await prepare([game],active))return null;
+    if(!await (old?prepare5:prepare)([game],active))return null;
     if(!game.sc)throw Error('Не удалось воспроизвести партию');
     sides.push({j,...game.sc.me});
   }
@@ -205,25 +206,27 @@ export async function processGame(g,pool,active,checkpoint,offline=false){
   g.skip=skip;
   return true;
 }
-export function summarize(games,legacy=false){
+export function summarize(games,version=detector){
+  const estimator=version==='STYLE_V4'?legacyAggregate:version==='STYLE_V5'?v5Aggregate:aggregateStyle;
   const all=[],players=new Map(),keys=new Map(),bands=new Map(),byClock=new Map();
   for(const g of games)for(const s of g.sides||[]){
     const p=g.players[s.j],name=p.name;
     const add=(map,key)=>{
       if(!map.has(key))map.set(key,[]);
-      map.get(key).push({rows:s.rows,j:s.j});
+      map.get(key).push({rows:s.rows,j:s.j,player:name});
     };
-    all.push(s);add(players,name);
+    all.push({rows:s.rows,j:s.j,player:name});add(players,name);
     add(byClock,name+' · '+(g.clock||'?'));
     if(p.rating>0)add(bands,g.clock+' · '+Math.floor(p.rating/100)*100);
     for(const row of s.rows)for(const id of new Set(row.choices.map(x=>x[2]).filter(Boolean))){
       const key=row.k+'/'+id;
-      if(!keys.has(key))keys.set(key,{opportunities:0,hits:0});
-      const t=keys.get(key);t.opportunities++;if(row.id===id)t.hits++;
+      if(!keys.has(key))keys.set(key,{opportunities:0,hits:0,chosenResidual:0});
+      const t=keys.get(key);t.opportunities++;if(row.id===id){t.hits++;t.chosenResidual+=row.w*row.d;}
     }
   }
   function aggregate(list){
-    const traits=(legacy?legacyAggregate:aggregateStyle)(list.filter(x=>x.rows.length).map(me=>({me})));
+    // Repeated openings are downweighted only within the same player.
+    const traits=estimator(list.filter(x=>x.rows.length).map(me=>({me})));
     return {games:list.length,white:list.filter(x=>!x.j).length,traits};
   }
   const groups=m=>Object.fromEntries([...m].map(([k,v])=>[k,aggregate(v)]));

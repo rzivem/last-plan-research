@@ -4,7 +4,7 @@ import {Chess} from './vendor/chess.js';
 import {createPool} from './research-pool.js';
 import {reportsZip} from './research-zip.js';
 import {readStudies,normalize,plan,processGame,refinement,summarize,parsePgn} from './style-study.js';
-import {gameStyleCounts} from './style-v5.js';
+import {gameStyleCounts} from './style-v6.js';
 const pgn='[Event "Rapid"]\n[White "A, B"]\n[Black "C"]\n[Result "*"]\n[StudySide "Black"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *';
 const file=(s,n='a.pgn')=>new File([s],n);
 const active=()=>true;
@@ -40,7 +40,7 @@ test('full JSON and saved ZIP use root POV, reject conflicted depths and merge d
  assert.deepEqual(r.sides,again.games[0].sides);
  assert.equal(summarize([r]).players.C.games,1);
 });
-test('paused queue resumes, output matches V5, offline never schedules searches',async()=>{
+test('paused queue resumes, output matches V6, offline never schedules searches',async()=>{
  const g=normalize({...parsePgn(pgn),targets:[0,1]});
  let running=true;const calls=[];
  const pool=createPool(1,()=>running,async(fen,{d})=>{calls.push([fen,d]);return score(fen,d)});
@@ -63,7 +63,7 @@ test('budget and style changes govern escalation, not fifth-line churn',()=>{
  for(const r of g.roots.slice(0,10))r.before='risk';
  assert.equal(refinement(g,indices,[],16).length,2);
 });
-import {inspect,observations,aggregateStyle} from './style-v5.js';
+import {inspect,observations,aggregateStyle} from './style-v6.js';
 function fork(start,u,mpv){
  const c=new Chess();for(const m of start.split(' '))c.move(m);
  return inspect(c,u,mpv.map((m,i)=>[m,20-i]));
@@ -86,9 +86,67 @@ test('positive contextual signal cannot reduce the axis, even opposite two A sig
  assert.equal(observations(choice,2,episodes).length,0);
 });
 test('symmetric shrinkage with missing and sparse observations',()=>{
- const profiles=d=>Array.from({length:6},()=>({me:{rows:[{k:'risk',w:1,d,plus:1,minus:1,hit:1}]}}));
+ const profiles=d=>Array.from({length:6},()=>({me:{rows:[{k:'risk',w:1,d,sign:d,mean:0,variance:1,plus:1,minus:1,hit:1}]}}));
  assert.equal(aggregateStyle([]).risk,null);
  assert.equal(aggregateStyle(profiles(1).slice(0,2)).risk,null);
- assert.equal(aggregateStyle(profiles(1)).risk,7.5);
- assert.equal(aggregateStyle(profiles(-1)).risk,2.5);
+ assert.ok(aggregateStyle(profiles(1)).risk>5);
+ assert.equal(aggregateStyle(profiles(1)).risk+aggregateStyle(profiles(-1)).risk,10);
+});
+import {preference} from './style-choice.js';
+import {validate} from './style-validation.js';
+test('conditional estimate shrinks sparse choices and discounts repeated positions',()=>{
+ const r={w:1,mean:0,variance:1,sign:1};
+ assert.equal(preference([]).score,5);
+ const many=preference(Array(16).fill(r));
+ const repeated=preference(Array(16).fill({...r,opening:'same'}));
+ assert.ok(many.score>repeated.score&&repeated.score>preference([r]).score);
+ assert.equal(repeated.weight,4);
+ assert.ok(Math.abs(16*(1-Math.tanh(many.theta))-2*many.theta)<1e-6);
+ assert.equal(preference([r,{...r,sign:-1}]).score,5);
+});
+test('same quiet geometrical ray alone is not an established goal',()=>{
+ const c=new Chess('2r3k1/4npbp/p1p1p1p1/q1PpP3/1N1B4/2P2Q1P/P4PP1/1R4K1 w - - 1 20');
+ const memory={targets:{f7:'p'},pieces:{f7:'p'},counts:{f7:1},defense:{f7:1}};
+ const f=inspect(c,'f3e2',[['f3e2',0],['b1b2',0],['b1a1',0]],{positions:[memory,memory]});
+ assert.ok(f&&f.options.some(x=>x.targets.f7));
+ assert.ok(!f.played.events.some(e=>e.id==='V5.switch'));
+});
+test('queen offer recorded separately from an actual reduction in danger',()=>{
+ const c=new Chess('2kr4/ppp3p1/2npq2r/4p2Q/4P3/2NP4/PPP2PPP/R4RK1 w - - 1 14');
+ const f=inspect(c,'h5f5',[['h5g5',0],['h5f5',0]]);
+ assert.ok(f.played.offer&&f.played.afterPair.retake);
+ assert.ok(!f.played.events.some(e=>e.id==='2.23'));
+});
+test('a weak contrasting option limits confidence and repeated rook episodes decay',()=>{
+ const options=[1,-.3].map((v,j)=>({m:{},u:String(j),loss:j,check:false,development:false,
+  events:[{id:String(j),axes:{press:Math.sign(v)},episodes:{press:'pressure:rooks'},w:Math.abs(v)}]}));
+ const ep=new Map(),f={options,played:options[0]};
+ assert.equal(observations(f,0,ep)[0].w,.3);
+ assert.equal(observations(f,4,ep)[0].w,.15);
+});
+test('diagnostic resampling is deterministic and missing halves stay unknown',async()=>{
+ const games=Array.from({length:10},(_,i)=>({date:10-i,players:[{name:'player'}],sides:[{j:0,rows:i<5?[]:[{k:'risk',w:1,variance:1,mean:0,sign:1}]}]}));
+ const go=()=>validate(games,false,()=>true,()=>{},10);
+ const x=await go();assert.deepEqual(x,await go());
+ assert.equal(x.axes.risk.halfCorrelation,null);assert.equal(x.axes.risk.players[0].halves[1],null);
+ assert.equal(x.axes.press.players[0].ci,null);
+ assert.equal(await validate(games,false,()=>false),null);
+});
+test('a neutral profile with evidence differs from missing data',()=>{
+ const make=(variance)=>Array.from({length:5},()=>({me:{rows:[{k:'risk',w:1,sign:0,mean:0,variance,plus:1,minus:1,hit:0}]}}));
+ assert.equal(aggregateStyle(make(.25)).risk,5);
+ assert.equal(aggregateStyle(make(.01)).risk,null);
+});
+test('V5 archive score is unchanged, rerunning the same roots does not mutate them',async()=>{
+ const g=normalize(parsePgn(pgn)),{fens}=plan(g);
+ for(const i of [1,3,5])g.roots[i]=score(fens[i]);
+ const snapshot=JSON.stringify(g.roots);
+ const {detect}=await import('./style-study.js');
+ const prev=await detect(g,active,true);
+ const next=await detect(g,active);
+ assert.equal(JSON.stringify(g.roots),snapshot);
+ assert.deepEqual(prev,await detect(g,active,true));
+ assert.deepEqual(next,await detect(g,active));
+ const archive={...g,sides:[{j:1,rows:[{k:'risk',w:1,d:1,sign:1,choices:[],plus:1,minus:0,hit:1}]}]};
+ assert.equal(summarize(Array(6).fill(archive),'STYLE_V5').players.C.traits.risk,7.5);
 });
