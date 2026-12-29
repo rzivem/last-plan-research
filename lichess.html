@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Задачи Lichess · Last Plan</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#141617;color:#f2f3ef;font:16px/1.45 system-ui,sans-serif;color-scheme:dark}
+main{max-width:640px;margin:auto;padding:24px 16px 60px}a{color:#b7dca4;text-decoration:none}
+h1{font-size:29px;letter-spacing:-1px;margin:22px 0 12px}h2{font-size:18px;margin:0 0 12px}
+section,form{border:1px solid #363a39;background:#1e2122;border-radius:18px;padding:18px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 10px}
+label,p,summary,small{font-size:14px;color:#b6bebb}select,input,button,textarea{font:inherit;font-size:16px;color:#fff;background:#2c3031;border:1px solid #404645;border-radius:11px;padding:11px;width:100%;margin-top:6px}
+button,summary{cursor:pointer;overflow-wrap:anywhere}button{font-weight:600;min-height:46px}button:disabled{opacity:.45}button.primary{background:#bde49e;color:#162114;border:none}
+details{margin:16px 0}details label{display:block;margin-top:12px}progress{width:100%;accent-color:#bde49e;height:12px}
+#status{overflow-wrap:anywhere}#notice{color:#ffb5a5}#stats{font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}.grid label{min-width:0}input[type=file]{font-size:13px}
+#counts{line-height:1.75}small{display:block;margin:10px 0}section button{margin-top:12px}
+</style></head>
+<body><main>
+<a href="./">‹ Исследования</a>
+<h1>Задачи Lichess</h1>
+<section id="panel" hidden>
+<h2 id="title"></h2>
+<div id="stats"></div><progress id="bar"></progress>
+<div id="status" role="status"></div>
+<small id="counts"></small>
+<div class="grid"><button id="pause">Пауза</button><button class="primary" id="download">Скачать JSON</button></div>
+<small>Текущая очередь сохраняется на этом устройстве. После перезагрузки нажми «Продолжить». Можно скачать неполный отчёт.</small>
+</section>
+<p id="notice" role="alert"></p>
+<form id="settings">
+<h2>Новое исследование</h2>
+<label>Режим<select id="mode"><option value="normal">Обычные · найти продолжение</option><option value="reverse">Обратные · предотвратить ошибку</option></select></label>
+<small id="explain"></small>
+<label>Источник<select id="source"><option value="sample">Встроенные 10 000 задач</option><option value="files">Файлы CSV, CSV.ZST или JSON</option></select></label>
+<label id="upload" hidden>База Lichess или отчёт этой страницы<input type="file" id="files" multiple accept=".csv,.zst,.json"></label>
+<small id="about">По 1 000 задач на каждый из десяти диапазонов рейтинга задач. От 1 000 отобраны многоходовые позиции.</small>
+<div class="grid">
+<label>Сколько задач<input id="count" type="number" min="1" max="10000" value="1000" required></label>
+<label>Ходов игрока от<input type="number" id="length" min="1" max="50" value="1" required></label>
+<label>Рейтинг от<input id="min" type="number" min="0" max="5000" value="0" required></label>
+<label>Рейтинг до<input id="max" type="number" min="0" max="5000" value="5000" required></label>
+</div>
+<details><summary>Темы и качество</summary>
+<label>Метка Lichess<input id="theme" list="themes" placeholder="Все темы" autocomplete="off"></label>
+<datalist id="themes"><option>fork</option><option>pin</option><option>skewer</option><option>discoveredAttack</option><option>defensiveMove</option><option>sacrifice</option><option>quietMove</option><option>mate</option><option>mateIn2</option><option>opening</option><option>middlegame</option><option>endgame</option><option>pawnEndgame</option></datalist>
+<div class="grid"><label>Популярность от<input id="pop" type="number" min="-100" max="100" value="-100" required></label>
+<label>Попыток от<input id="plays" type="number" min="0" value="0" required></label></div>
+</details>
+<div id="engine" class="grid" hidden>
+<label>Глубина Stockfish<select id="depth"><option>10</option><option selected>12</option><option>14</option><option>16</option></select></label>
+<label>Нагрузка<select id="speed"><option value="1">Один движок</option><option value="2">Два движка</option></select></label></div>
+<small>Новый запуск заменит текущую очередь после отбора. Скачай нужные результаты заранее.</small>
+<button class="primary" id="run">Начать исследование</button>
+</form>
+<small>Источник — <a href="https://database.lichess.org/#puzzles">Lichess · CC0</a>. Обработка локальная. Рейтинг и число ходов относятся к исходной задаче. Выборка распределяется по диапазонам рейтинга.</small>
+</main><script type="module" src="./lichess-study.js?v=1"></script></body></html>
