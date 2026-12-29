@@ -1,6 +1,7 @@
 // STYLE_V6 — deterministic, engine-free analysis of *observed choices*.
 // The app's vendored chess.js supplies legality. Raw moves avoid constructing SAN/FEN
 // for every node of the bounded exchange trees. This adapter is tested against the public API.
+import { preference } from './style-choice.js?v=6';
 import { Chess } from './vendor/chess.js';
 export const STYLE_V = 6;
 export const AXES = ['aggr', 'risk', 'press', 'simpl', 'greed', 'stub'];
@@ -657,9 +658,9 @@ function signal(events,k) {
 // Conditional choice model fitted on 560 rapid games. Hold out every fifth
 // game, both players together. Input order is the legal filtered MultiPV.
 export const reference={
-  id:'rapid-600-1299-v1',loss:-.158822,rank:-.136972,capture:1.393874,
-  check:.897618,development:.523367,
-  tendency:{aggr:-.058971,risk:.132556,press:.361881,simpl:-.051489,greed:.297730,stub:.174693}
+  id:'rapid-600-1299-v6',loss:-.166647,rank:-.110206,capture:1.406234,
+  check:.760877,development:.524727,
+  tendency:{aggr:-.050907,risk:.099736,press:.387251,simpl:-.061902,greed:.291065,stub:.295678}
 };
 export function expectation(features,k){
   const b=reference;
@@ -836,17 +837,13 @@ export async function prepare(games,active=()=>true,persist=()=>{}){
   }
   return true;
 }
-const scale=d=>5+5*d;
+
 const round=x=>Math.round(x*10)/10;
 const sum=xs=>xs.reduce((a,b)=>a+b,0);
 function cluster(rows,field='d'){
   const r=rows.filter(x=>Number.isFinite(x[field]));
   const w=sum(r.map(x=>x.w));
   return {w,s:sum(r.map(x=>x.w*x[field])),n:r.length};
-}
-function estimate(groups){
-  const w=sum(groups.map(g=>g.w)),s=sum(groups.map(g=>g.s));
-  return s/(w+6);
 }
 // Paired comparisons on the same games. Deterministic game bootstrap, no
 // independent-ply assumption. Quantile is relative to observed game scores.
@@ -884,7 +881,7 @@ export function aggregateStyle(data,comparisons=false){
     const groups=[],opp=[],maia=[],rows=[];
     for(const sc of data){
       const r=sc.me.rows.filter(x=>x.k===k);if(!r.length)continue;
-      rows.push(...r);
+      for(const row of r)rows.push(row.opening&&sc.me.player?{...row,opening:sc.me.player+'|'+row.opening}:row);
       const a=cluster(r);groups.push(a);
       if(!comparisons)continue;
       const c=cluster(sc.ctl?.rows.filter(x=>x.k===k)||[]);
@@ -892,11 +889,11 @@ export function aggregateStyle(data,comparisons=false){
       const m=cluster(r,'maia');
       if(m.w)maia.push([cluster(r.filter(x=>x.maia!==null)),m]);
     }
-    const w=sum(groups.map(x=>x.w)),d=estimate(groups);
+    const fit=preference(rows),w=fit.weight,d=(fit.score-5)/5;
     out._cnt[k]=rows.length;
-    out._detail[k]={games:groups.length,w,d,plus:sum(rows.map(r=>r.plus)),minus:sum(rows.map(r=>r.minus)),
+    out._detail[k]={games:groups.length,w,d,theta:fit.theta,information:fit.information,plus:sum(rows.map(r=>r.plus)),minus:sum(rows.map(r=>r.minus)),
       hitPlus:sum(rows.map(r=>r.sign>0?r.hit:0)),hitMinus:sum(rows.map(r=>r.sign<0?r.hit:0))};
-    out[k]=groups.length>=3&&w>=4?round(scale(d)):null;
+    out[k]=groups.length>=3&&fit.information>=1?round(fit.score):null;
     if(comparisons)out._compare[k]={opp:compare(opp),maia:compare(maia)};
   }
   return out;
