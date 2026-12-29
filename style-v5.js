@@ -578,7 +578,7 @@ export function inspect(c, played, lines, opts={}) {
         const keeps=x=>x.targets[sq]===type;
         if(!options.some(keeps)||!options.some(x=>!keeps(x)&&x.quiet))continue;
         if(keeps(f)&&!last.targets[sq])persist('V5.restore',1,sq,'Восстановлено воздействие на '+sq);
-        if(keeps(f)&&last.targets[sq]&&f.newTargets.includes(sq))persist('V5.reinforce',1,sq,'Добавлена атака на прежнюю цель '+sq);
+        if(keeps(f)&&last.targets[sq]&&f.newTargets.includes(sq))persist('V5.reinforce',1,sq,'Перемещённая фигура атакует прежнюю цель '+sq);
         if(!keeps(f)&&last.targets[sq]&&c.isAttacked(sq,side))persist('V5.switch',-1,sq,'Прекращено длительное воздействие на '+sq);
       }
     }
@@ -600,6 +600,22 @@ function signal(events,k) {
   if(a.some(x=>x.w===e.w&&x.axes[k]!==e.axes[k]))return null;
   return {v:e.axes[k]*e.w,e};
 }
+// Conditional choice model fitted on 560 rapid games. Hold out every fifth
+// game, both players together. Input order is the legal filtered MultiPV.
+export const reference={
+  id:'rapid-600-1299-v1',loss:-.158884,rank:-.136608,capture:1.393789,
+  check:.897445,development:.523406,
+  tendency:{aggr:-.058953,risk:.132597,press:.361903,simpl:-.05142,greed:.297772,stub:.173244}
+};
+export function expectation(features,k){
+  const b=reference;
+  const weights=features.map(([loss,rank,capture,check,development,x])=>
+    Math.exp(loss*b.loss+rank*b.rank+capture*b.capture+check*b.check+development*b.development+x*b.tendency[k]));
+  const total=sum(weights),prob=weights.map(w=>w/total);
+  const mean=sum(features.map((f,j)=>prob[j]*f[5]));
+  const variance=sum(features.map((f,j)=>prob[j]*(f[5]-mean)**2));
+  return {mean,variance,prob};
+}
 export function observations(fork,i,episodes=new Map()) {
   const {options,played}=fork, rows=[];
   for(const k of AXES){
@@ -608,13 +624,16 @@ export function observations(fork,i,episodes=new Map()) {
     if(k==='risk'&&options.every(x=>x.sacrifice))continue;
     const signals=options.map(x=>signal(x.events,k));
     if(signals.includes(null))continue;
-    const values=signals.map(s=>s.v), lo=Math.min(...values), hi=Math.max(...values);
+    const values=signals.map(s=>Math.sign(s.v)), lo=Math.min(...values), hi=Math.max(...values);
     if(lo===hi||lo*hi>0)continue;
     // If every candidate contains the same event, it isn't a choice even
     // when other contextual signals have a larger weight.
     if(options[0].events.some(e=>e.axes[k]&&options.every(x=>x.events.some(y=>y.id===e.id&&y.axes[k]===e.axes[k]))))continue;
-    const index=options.indexOf(played), mine=signals[index], mean=values.reduce((a,b)=>a+b,0)/values.length;
-    const w=Math.max(-lo,hi), span=w*(lo<0&&hi>0?2:1);
+    const index=options.indexOf(played), mine=signals[index];
+    const reliability=Math.max(...signals.map(s=>Math.abs(s.v))),span=hi-lo;
+    const features=options.map((x,j)=>[x.loss,j,+!!x.m.captured,+x.check,+x.development,values[j]]);
+    const {mean,variance,prob}=expectation(features,k);
+    const w=reliability*Math.min(1,2*Math.sqrt(variance)/span);
     // Key the opportunity independently of the played move. Only the first
     // decision of a continuous episode contributes to a given axis.
     const names=[...new Set(signals.filter(x=>x.e).map(x=>x.e.episodes[k]))];
@@ -624,8 +643,8 @@ export function observations(fork,i,episodes=new Map()) {
     const mass=options.reduce((n,x)=>n+x.p,0);
     const maia=options.every(x=>Number.isFinite(x.p)&&x.p>=0&&x.p<=1)&&mass>.02?
       (values.reduce((s,v,j)=>s+v*options[j].p,0)/mass-mean)/span:null;
-    rows.push({i,k,w,d:(mine.v-mean)/span,maia,sign:Math.sign(mine.v),id:mine.e?.id||null,
-      episode:names.join('|')+'@'+i,plus:Math.max(0,hi),minus:Math.max(0,-lo),hit:Math.abs(mine.v),choices:options.map((x,j)=>[x.u,values[j],signals[j].e?.id||null])});
+    rows.push({i,k,w,features,index,mean,variance,reliability,prob,d:(values[index]-mean)/span,maia,sign:Math.sign(mine.v),id:mine.e?.id||null,
+      episode:names.join('|')+'@'+i,plus:Math.max(0,...signals.map(s=>s.v)),minus:Math.max(0,...signals.map(s=>-s.v)),hit:Math.abs(mine.v),choices:options.map((x,j)=>[x.u,values[j],signals[j].e?.id||null])});
   }
   return rows;
 }
@@ -750,7 +769,7 @@ export async function prepare(games,active=()=>true,persist=()=>{}){
   }
   return true;
 }
-const scale=d=>5+(d>=0?5:4)*d;
+const scale=d=>5+5*d;
 const round=x=>Math.round(x*10)/10;
 const sum=xs=>xs.reduce((a,b)=>a+b,0);
 function cluster(rows,field='d'){
