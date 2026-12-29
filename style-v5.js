@@ -603,9 +603,9 @@ function signal(events,k) {
 // Conditional choice model fitted on 560 rapid games. Hold out every fifth
 // game, both players together. Input order is the legal filtered MultiPV.
 export const reference={
-  id:'rapid-600-1299-v1',loss:-.158884,rank:-.136608,capture:1.393789,
-  check:.897445,development:.523406,
-  tendency:{aggr:-.058953,risk:.132597,press:.361903,simpl:-.05142,greed:.297772,stub:.173244}
+  id:'rapid-600-1299-v1',loss:-.158822,rank:-.136972,capture:1.393874,
+  check:.897618,development:.523367,
+  tendency:{aggr:-.058971,risk:.132556,press:.361881,simpl:-.051489,greed:.297730,stub:.174693}
 };
 export function expectation(features,k){
   const b=reference;
