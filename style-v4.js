@@ -742,6 +742,9 @@ export function playerTraits(games,comparisons=true){
     if(sc?.me.rows.length)unique.set(JSON.stringify([g.date,g.color,g.moves]),sc);
   }
   const data=[...unique.entries()].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([,sc])=>sc);
+  return aggregateStyle(data,comparisons);
+}
+export function aggregateStyle(data,comparisons=false){
   const out={_used:data.length,_cnt:{},_detail:{},_compare:{}};
   for(const k of AXES){
     const groups=[],opp=[],maia=[],rows=[];
