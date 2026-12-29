@@ -1,8 +1,10 @@
-import {schema,readStudies,plan,processGame,summarize,levels} from './style-study.js';
+import {schema,readStudies,plan,processGame,summarize,levels,legacyLevels,detector} from './style-study.js?v=5';
+import {reference} from './style-v5.js?v=5';
 import {createPool} from './research-pool.js?v=5';
 import {stopEngine} from './research-engine.js?v=6';
 const $=id=>document.getElementById(id);
 let db,run,games=[],busy=false,active=false;
+const legacy=()=>run?.detector!==detector;
 const status=s=>$('status').textContent=s;
 const report=e=>status('Ошибка · '+e.message);
 const request=r=>new Promise((resolve,reject)=>{
@@ -23,10 +25,11 @@ function save(i){
 }
 function lock(flag){
   busy=flag;
-  for(const id of ['read','history','go','files','names','mode','speed','full','summary'])$(id).disabled=flag;
+  for(const id of ['read','copy','history','go','files','names','mode','speed','full','summary'])$(id).disabled=flag;
   $('pause').hidden=!active;
   if(!flag){
-    $('go').disabled=!run||run.done===games.length;
+    $('go').disabled=!run||legacy()||run.done===games.length;
+    $('copy').disabled=!run;
     $('mode').disabled=!!run?.started;
     $('full').disabled=$('summary').disabled=!run;
     $('go').textContent=run?.started?'Продолжить':'Начать';
@@ -35,17 +38,19 @@ function lock(flag){
 function display(){
   $('bar').max=games.length||1;$('bar').value=run?.done||0;
   $('stats').replaceChildren();
+  $('copy').hidden=!run||!legacy();
   if(!run)return;
   $('mode').value=run.mode;
   $('info').textContent=games.length+' партий · '+run.targets+' сторон · '+run.needed+' позиций · '+run.saved+' готовых · '+run.duplicates+' повторов · исключено '+run.skipped;
-  status('Обработано '+run.done+' из '+games.length);
+  status((legacy()?'Архив V4 · ':'V5 · ')+'Обработано '+run.done+' из '+games.length);
   if(!run.done)return;
-  const {players}=summarize(games.slice(0,run.done));
+  const {players,overall}=summarize(games.slice(0,run.done),legacy());
   const axes={aggr:'Агрессия',risk:'Риск',press:'Давление',simpl:'Упрощение',greed:'Жадность',stub:'Упорство'};
-  for(const [name,p] of Object.entries(players).sort((a,b)=>b[1].games-a[1].games).slice(0,40)){
+  const ranked=Object.entries(players).sort((a,b)=>b[1].games-a[1].games).slice(0,40);
+  for(const [name,p] of [['Вся выборка · по решениям',overall],...ranked]){
     if(p.games<3)continue;
     const d=document.createElement('details'),head=document.createElement('summary');
-    head.textContent=name+' · '+p.games+' партий';d.append(head);
+    d.open=p===overall;head.textContent=name+' · '+p.games+(p===overall?' сторон':' партий');d.append(head);
     for(const [k,label] of Object.entries(axes)){
       const line=document.createElement('p');line.textContent=label+' · '+(p.traits[k]??'—')+' · развилок '+p.traits._cnt[k];d.append(line);
     }
@@ -69,15 +74,27 @@ $('read').onclick=()=>task(async()=>{
   if(!$('files').files.length)throw Error('Выбери PGN, JSON или ZIP.');
   status('Читаю партии…');
   const data=await readStudies([...$('files').files],$('names').value,n=>status('Проверено '+n));
-  const list=data.games,meta={created:Date.now(),id:crypto.randomUUID(),title:new Date().toLocaleString('ru')+' · '+$('files').files[0].name,
+  const list=data.games,meta={created:Date.now(),id:crypto.randomUUID(),detector,title:'V5 · '+new Date().toLocaleString('ru')+' · '+$('files').files[0].name,
     mode:'smart',count:list.length,duplicates:data.duplicates,skipped:data.skipped,needed:0,saved:0,targets:0,done:0};
   for(const [i,g] of list.entries()){
     const {indices}=plan(g);
     meta.targets+=g.targets.length;meta.needed+=indices.length;meta.saved+=indices.filter(i=>g.roots[i]).length;
     if(i%8===0)await new Promise(r=>setTimeout(r,0));
   }
+  if(meta.saved===meta.needed&&meta.saved)meta.mode='off';
+  await register(meta,list);
+});
+async function register(meta,list){
   await write((runs,store)=>{runs.put(meta,meta.id);list.forEach((g,i)=>store.put(g,[meta.id,i]));});
   run=meta;games=list;$('history').prepend(new Option(run.title,run.id));$('history').value=run.id;display();
+}
+$('copy').onclick=()=>task(async()=>{
+  if(!run||!legacy())return;
+  const list=games.map(({sides,skip,batch,...g})=>g);
+  const saved=list.reduce((n,g)=>n+plan(g).indices.filter(i=>g.roots[i]).length,0);
+  const meta={...run,id:crypto.randomUUID(),created:Date.now(),title:'V5 · '+run.title,
+    saved,mode:saved?'off':'smart',detector,done:0,started:false};
+  await register(meta,list);
 });
 $('pause').onclick=()=>{active=false;stopEngine();status('Сохраняю…');};
 async function execute(){
@@ -115,7 +132,7 @@ $('go').onclick=()=>task(async()=>{
   else await execute();
 });
 function download(full){
-  const data={schema,detector:'STYLE_V4',engine:'Stockfish 19 lite',levels,pov:'side-to-move',plyBase:0,
+  const data={schema,detector:run.detector||'STYLE_V4',reference:legacy()?undefined:reference,engine:'Stockfish 19 lite',levels:legacy()?legacyLevels:levels,pov:'side-to-move',plyBase:0,
     run,summary:summarize(games.slice(0,run.done)),games:full?games:undefined};
   const link=document.createElement('a');
   link.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
