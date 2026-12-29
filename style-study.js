@@ -1,9 +1,12 @@
 import {Chess} from './vendor/chess.js';
-import {prepare,aggregateStyle} from './style-v4.js?v=study1';
+import {prepare,aggregateStyle} from './style-v5.js?v=5';
+import {aggregateStyle as legacyAggregate} from './style-v4.js?v=study1';
 import {documents} from './research-zip.js';
 
 export const schema='last-plan.style.v1';
-export const levels=[{d:10,t:120},{d:14,t:1000},{d:16,t:3500},{d:18,t:8000}];
+export const legacyLevels=[{d:10,t:120},{d:14,t:1000},{d:16,t:3500},{d:18,t:8000}];
+export const levels=[{d:10,t:120},{d:14,t:600},{d:16,t:1500}];
+export const detector='STYLE_V5';
 const norm=s=>s.trim().toLowerCase();
 const tick=()=>new Promise(r=>setTimeout(r,0));
 const initial=new Chess().fen();
@@ -45,7 +48,8 @@ export function normalize(g,filter=[]){
         (a.whiteCp?.[i]==null||a.whiteCp[i]===(i%2?-1:1)*mpv[0][1])))){
         const d=depths?.[0]??old?.depth??a?.depth?.[i];
         roots[i]={mpv,depths,depth:Number.isInteger(d)&&d>0?d:0,source:'file',
-          stage:levels.some(l=>l.d===old?.stage)?old.stage:0,trail:Array.isArray(old?.trail)?old.trail.filter(t=>usable(t?.mpv,legal,t.depths)):[]};
+          before:typeof old?.before==="string"?old.before:undefined,
+          stage:legacyLevels.some(l=>l.d===old?.stage)?old.stage:0,trail:Array.isArray(old?.trail)?old.trail.filter(t=>usable(t?.mpv,legal,t.depths)):[]};
       }
     }
     const m=c.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});
@@ -84,7 +88,7 @@ export async function readStudies(files,names='',progress=()=>{}){
   return {games:[...seen.values()],duplicates,skipped};
 }
 
-// A skipped root remains a gap in V4 history. Never splice in a next-position score.
+// Skipped roots provide no decision evidence. Never splice in a next-position score.
 export function plan(g){
   const c=new Chess(),fens=[],indices=[],skip={};
   for(const [i,u] of g.moves.entries()){
@@ -107,24 +111,39 @@ function classify(g,i){
   if(best-win(lines[1][1])>5)return 'single';
   return 'eligible';
 }
-function signature(lines){
-  const p=win(lines[0][1]);
-  return lines.filter(x=>p-win(x[1])<=5).map(x=>x[0]).sort().join();
+// Compare the style decision, not the membership or order of the top five.
+export function decision(sides,i){
+  return sides.flatMap(s=>s.rows.filter(r=>r.i===i).map(r=>
+    [r.k,r.sign,Math.sign(r.plus),Math.sign(r.minus),r.hit])).sort().join(';');
 }
-export function reason(g,i,d){
-  const r=g.roots[i];
-  if(!r)return d===10?'missing':null;
-  if(r.depth>=d||r.stage>=d)return null;
-  const best=win(r.mpv[0][1]),state=classify(g,i);
-  const border=r.mpv.slice(1).some(x=>Math.abs(best-win(x[1])-5)<=1);
-  const prev=r.trail.at(-1),changed=prev&&signature(prev.mpv)!==signature(r.mpv);
-  if(d===14){
-    if(state==='eligible'||state==='outside'||border)return border?'threshold':state;
-    if(hash(g.moves.slice(0,i+1).join(' '))%20===0)return 'control';
+export function refinement(g,indices,sides,d){
+  const jobs=[];
+  for(const i of indices){
+    const r=g.roots[i];
+    if(!r||r.depth>=d||r.stage>=d)continue;
+    const state=classify(g,i),best=win(r.mpv[0][1]);
+    const edge=r.mpv.some(([u,cp])=>u===g.moves[i]&&Math.abs(best-win(cp)-5)<=1);
+    const border=r.mpv.some(([,cp])=>Math.abs(best-win(cp)-5)<=1);
+    const before=decision(sides,i);
+    const sac=sides.some(s=>s.events[i]?.some(e=>e.proof?.net<=-2));
+    const tie=hash(g.moves.slice(0,i+1).join(' '));
+    let reason,priority;
+    if(d===14){
+      if(sac){reason='sacrifice';priority=0;}
+      else if(tie%20===0){reason='control';priority=1;}
+      else if(edge||before&&border){reason='threshold';priority=2;}
+      else if(before){reason='contrast';priority=3;}
+      else if(state==='outside'||border){reason='uncertain';priority=4;}
+    }else if(d===16&&r.stage===14&&state!=='decided'){
+      if(sac){reason='sacrifice';priority=0;}
+      else if(r.before!==undefined&&r.before!==before){reason='decision';priority=1;}
+      else if(before&&edge){reason='threshold';priority=2;}
+    }
+    if(reason)jobs.push({i,reason,priority,tie,before});
   }
-  if(d===16&&(changed||border||r.sac)&&state!=='decided')return changed?'changed':border?'threshold':'sacrifice';
-  if(d===18&&changed&&r.stage===16)return 'unstable';
-  return null;
+  const used=indices.filter(i=>g.roots[i]?.stage>=d).length;
+  const cap=Math.max(0,Math.ceil(indices.length*(d===14 ? .25 : .05))-used);
+  return jobs.sort((a,b)=>a.priority-b.priority||a.tie-b.tie).slice(0,cap);
 }
 export async function detect(g,active=()=>true){
   const mpv=Array.from({length:g.moves.length},(_,i)=>g.targets.includes(i%2)?g.roots[i]?.mpv||[]:[]);
@@ -146,22 +165,29 @@ export async function processGame(g,pool,active,checkpoint,offline=false){
   if(!offline)for(const limits of levels){
     if(!active())return false;
     const d=limits.d;
-    if(d===16&&indices.some(i=>g.roots[i]?.depth<16&&g.roots[i]?.stage<16)){
-      const preliminary=await detect(g,active);
-      if(!preliminary)return false;
-      for(const s of preliminary)for(const [i,events] of Object.entries(s.events))
-        if(events.some(e=>e.proof?.net<=-2))g.roots[i].sac=true;
+    if(d===16&&!indices.some(i=>g.roots[i]?.stage===14))continue;
+    // Freeze the batch across a pause so a resume cannot spend the cap twice.
+    if(!g.batch||g.batch.d!==d){
+      if(g.batch?.d>d)continue;
+      if(d===10)g.batch={d,items:indices.filter(i=>!g.roots[i]).map(i=>({i,reason:'missing'}))};
+      else{
+        if(!indices.some(i=>g.roots[i]?.depth<d&&g.roots[i]?.stage<d))continue;
+        const preliminary=await detect(g,active);
+        if(!preliminary)return false;
+        g.batch={d,items:refinement(g,indices,preliminary,d)};
+      }
     }
-    const jobs=indices.filter(i=>reason(g,i,d));
+    const items=new Map(g.batch.items.map(x=>[x.i,x]));
+    const jobs=[...items.keys()].filter(i=>!g.roots[i]||g.roots[i].stage<d);
     if(!jobs.length)continue;
     await pool.pass(fens,jobs,limits,async(i,r)=>{
-      const old=g.roots[i],why=reason(g,i,d);
+      const old=g.roots[i],{reason:why,before}=items.get(i);
       if(!r.mpv?.length)throw Error('Нет вариантов Stockfish');
       const trail=old?.trail||[];
       const fresh={mpv:r.mpv,depth:r.depth,depths:r.mpvDepths,source:'engine',ms:r.ms,why};
       const use=!old||r.depth>=old.depth;
       if(old){const {trail:_,...prior}=old;trail.push(use?prior:fresh);}
-      g.roots[i]={...(use?fresh:old),stage:d,trail};
+      g.roots[i]={...(use?fresh:old),stage:d,trail,before};
       work++;
       await checkpoint({i,d,work,total:jobs.length,stats});
     });
@@ -169,6 +195,7 @@ export async function processGame(g,pool,active,checkpoint,offline=false){
   if(!active())return false;
   const sides=await detect(g,active);
   if(!sides)return false;
+  delete g.batch;
   g.sides=sides;
   const observed=new Set(sides.flatMap(s=>s.rows.map(r=>r.i)));
   for(const i of indices){
@@ -178,15 +205,15 @@ export async function processGame(g,pool,active,checkpoint,offline=false){
   g.skip=skip;
   return true;
 }
-export function summarize(games){
-  const players=new Map(),keys=new Map(),bands=new Map(),byClock=new Map();
+export function summarize(games,legacy=false){
+  const all=[],players=new Map(),keys=new Map(),bands=new Map(),byClock=new Map();
   for(const g of games)for(const s of g.sides||[]){
     const p=g.players[s.j],name=p.name;
     const add=(map,key)=>{
       if(!map.has(key))map.set(key,[]);
       map.get(key).push({rows:s.rows,j:s.j});
     };
-    add(players,name);
+    all.push(s);add(players,name);
     add(byClock,name+' · '+(g.clock||'?'));
     if(p.rating>0)add(bands,g.clock+' · '+Math.floor(p.rating/100)*100);
     for(const row of s.rows)for(const id of new Set(row.choices.map(x=>x[2]).filter(Boolean))){
@@ -196,9 +223,9 @@ export function summarize(games){
     }
   }
   function aggregate(list){
-    const traits=aggregateStyle(list.filter(x=>x.rows.length).map(me=>({me})));
+    const traits=(legacy?legacyAggregate:aggregateStyle)(list.filter(x=>x.rows.length).map(me=>({me})));
     return {games:list.length,white:list.filter(x=>!x.j).length,traits};
   }
   const groups=m=>Object.fromEntries([...m].map(([k,v])=>[k,aggregate(v)]));
-  return {players:groups(players),byClock:groups(byClock),bands:groups(bands),keys:Object.fromEntries(keys)};
+  return {overall:aggregate(all),players:groups(players),byClock:groups(byClock),bands:groups(bands),keys:Object.fromEntries(keys)};
 }
