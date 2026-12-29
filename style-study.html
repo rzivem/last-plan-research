@@ -16,7 +16,7 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 #lanes b{color:#bde49e}#lanes small{display:block;margin-top:8px;font-size:12px}
 </style></head>
 <body><main><a href="./">‹ Все исследования</a>
-<h1>Исследование стиля · V5</h1>
+<h1>Исследование стиля · V6</h1>
 <section>
 <h2>Новая выборка</h2>
 <label>Партии PGN или отчёты Research (JSON, ZIP)
@@ -30,20 +30,25 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <h2>Исследования</h2>
 <select id="history" aria-label="Сохранённые выборки"></select>
 <p id="info"></p>
-<button id="copy" hidden>Создать копию для V5</button>
+<button id="copy" hidden>Создать копию для V6</button>
 <div class="grid">
 <label>Stockfish<select id="speed"><option value="1">×1</option><option value="1.5" selected>×1,5</option><option value="2">×2</option><option value="3">×3</option><option value="4">×4</option><option value="5">×5</option></select></label>
 <label>Режим<select id="mode"><option value="smart">Умная глубина</option><option value="off">Без движка</option></select></label>
 </div>
 <p>Для готового JSON выбери «Без движка». Для PGN используй умную глубину. Оставь вкладку открытой. После перезагрузки нажми «Продолжить».</p>
-<details><summary>Как устроена проверка V5</summary>
+<details><summary>Как устроена проверка V6</summary>
 <p>Stockfish сравнивает до пяти ходов. Для пропусков лимит составляет 120 мс до глубины 10. Из всех исследуемых позиций партии до 25% проверяются до глубины 14 за 600 мс и до 5% до глубины 16 за 1,5 с. Число позиций округляется вверх. Достигнутая глубина зависит от устройства.</p>
-<p>Шкала 0–10. Центр 5 рассчитан по рапиду 600–1299. Прочерк означает, что данных пока мало. Общий балл выборки учитывает все решения обеих исследуемых сторон.</p></details>
+<p>Шкала 0–10. Центр 5 рассчитан по рапиду 600–1299. Для балла нужны наблюдения в трёх партиях и информация от 1. Чем ближе вероятности противоположных решений, тем больше информации даёт выбор. При нехватке данных ставится прочерк. Общий балл выборки учитывает все решения обеих исследуемых сторон.</p></details>
 <progress id="bar" max="1" value="0"></progress>
 <p role="status" id="status"></p>
 <button class="primary" id="go" disabled>Начать</button>
 <button id="pause" hidden>Пауза</button>
 <div class="grid"><button id="summary" disabled>Сводка JSON</button><button id="full" disabled>Полный JSON</button></div>
+<button id="audit" hidden>Сравнить V5 и V6 без движка</button>
+<details><summary>Как читать повторяемость</summary>
+<p>Сравниваем половины серии каждого игрока с 10 партиями и более. Если дат нет, сохраняем порядок файла. Для корреляции нужно от четырёх игроков с наблюдениями в обеих половинах.</p>
+<p>Чем ближе корреляция к +1, тем лучше сохраняется порядок игроков. Сравни разброс оценок с результатом случайного перемешивания партий. Малые выборки дают неустойчивые оценки. Для диагностики учитываем и баллы ниже порога показа.</p>
+<p>Проверка использует готовые варианты Stockfish. При остановке её можно запустить заново. Подробные результаты доступны в JSON.</p></details>
 <div id="stats"></div>
 </section>
-</main><script type="module" src="./style-ui.js?v=5"></script></body></html>
+</main><script type="module" src="./style-ui.js?v=6"></script></body></html>
