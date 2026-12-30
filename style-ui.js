@@ -1,5 +1,6 @@
-import {showLab,study} from './style-lab.js?v=7';
-import {schema,readStudies,plan,processGame,summarize,levels,legacyLevels,detector,detect} from './style-study.js?v=6.1';
+import {collectFiles,collect,complete,draft,enqueue} from './style-lichess.js?v=1';
+import {showLab,study} from './style-lab.js?v=7.1';
+import {schema,readStudies,plan,processGame,summarize,levels,legacyLevels,detector,detect} from './style-study.js?v=6.2';
 import {reference as v5Reference} from './style-v5.js?v=5';
 import {reference} from './style-v6.js?v=6';
 import {cohort,validate} from './style-validation.js?v=6';
@@ -29,7 +30,7 @@ function save(i){
 }
 function lock(flag){
   busy=flag;
-  for(const id of ['positionGo','positionFile','read','copy','audit','history','go','files','names','mode','speed','full','summary'])$(id).disabled=flag;
+  for(const id of ['lcArenas','lcFiles','lcStart','lcClear','lcNames','positionGo','positionFile','read','copy','audit','history','go','files','names','mode','speed','full','summary'])$(id).disabled=flag;
   $('pause').hidden=!active;
   if(!flag){
     $('go').disabled=!run||legacy()||run.done===games.length;
@@ -49,7 +50,9 @@ function display(){
   $('audit').hidden=!run||legacy()||run.done!==games.length;
   if(!run)return;
   $('mode').value=run.mode;
+  $('mode').querySelector('[value=off]').disabled=!!run.lichess&&!run.saved;
   $('info').textContent=games.length+' партий · '+run.targets+' сторон · '+run.needed+' позиций · '+run.saved+' готовых · '+run.duplicates+' повторов · исключено '+run.skipped;
+  if(run.lichess)$('info').textContent='Lichess · '+run.lichess.perPlayer+' партий на игрока · '+games.length+' партий с оценками · '+run.needed+' позиций для MultiPV';
   status((legacy()?'Архив '+version()+' · ':'V6 · ')+'Обработано '+run.done+' из '+games.length);
   if(!run.done)return;
   const {players,overall}=summarize(games.slice(0,run.done),version());
@@ -110,8 +113,78 @@ $('read').onclick=()=>task(async()=>{
   if(meta.saved===meta.needed&&meta.saved)meta.mode='off';
   await register(meta,list);
 });
-async function register(meta,list){
-  await write((runs,store)=>{runs.put(meta,meta.id);list.forEach((g,i)=>store.put(g,[meta.id,i]));});
+const draftKey='lichess-pending-1';
+let pending,controller;
+const field=id=>+$(id).value;
+for(let n=400;n<=2400;n+=100){
+  for(const id of ['lcFirst','lcLast'])$(id).add(new Option(n+'–'+(n+99),n,false,n===(id==='lcFirst'?1000:1500)));
+}
+function describe(message=''){
+  const d=pending;
+  $('lcStop').hidden=!controller;
+  $('lcClear').hidden=!d||!!controller;
+  $('lcStart').textContent=d?'Продолжить сбор':'Собрать партии';
+  for(const id of ['lcFirst','lcLast','lcPeople','lcCount'])$(id).disabled=!!d;
+  $('lcProgress').textContent=message;
+  $('lcGroups').replaceChildren();
+  if(!d)return;
+  for(const [k,n] of Object.entries(d.groups)){
+    const row=document.createElement('div');row.className='line';
+    row.textContent=k+'–'+(+k+99)+' · '+n+' из '+d.people+' игроков · '+n*d.count+' партий';
+    $('lcGroups').append(row);
+  }
+  $('lcGroups').append('Проверено архивов · '+d.checked.length);
+}
+function checkpoint(){
+  return write((runs,store)=>pending?store.put(pending,draftKey):store.delete(draftKey));
+}
+$('lcClear').onclick=()=>task(async()=>{
+  if(!confirm('Сбросить незавершённый сбор Lichess? Готовые выборки сохранятся.'))return;
+  pending=null;await checkpoint();describe();
+});
+$('lcStop').onclick=()=>controller?.abort();
+$('lcStart').onclick=()=>task(async()=>{
+  try{
+    pending??=draft(field('lcFirst'),field('lcLast'),field('lcPeople'),field('lcCount'));
+    const d=pending;
+    const names=$('lcNames').value.split(/[;,\s]+/).filter(Boolean);
+    enqueue(d,names.map(s=>[s,null]));
+    await checkpoint();
+    const history=await request(db.transaction('runs').objectStore('runs').getAll());
+    const excluded=new Set(history.flatMap(r=>r.lichess?.ids||[]));
+    controller=new AbortController();
+    const files=[...$('lcFiles').files];
+    const ids=$('lcArenas').value.trim().split(/[;,\s]+/).filter(Boolean);
+    if(files.length&&ids.length)throw Error('Выбери один источник · файлы или арены.');
+    if(!complete(d)){
+      if(files.length||ids.length)await collectFiles(d,files,excluded,controller.signal,checkpoint,describe,ids);
+      else await collect(d,excluded,controller.signal,checkpoint,describe);
+    }
+    controller=null;
+    if(!complete(d)){
+      describe(files.length||ids.length?'Не хватает серий. Добавь ещё арены или PGN либо оставь поля пустыми для поиска по игрокам.':'Квоты ещё не заполнены. Продолжи сбор или добавь другие ники Lichess.');
+      return;
+    }
+    describe('Готовлю выборку…');
+    const list=d.games,groups=Object.keys(d.groups),range=groups[0]+'–'+(+groups.at(-1)+99);
+    const meta={created:Date.now(),id:crypto.randomUUID(),detector,
+      title:'Lichess · '+range+' · '+list.length+' партий · '+new Date().toLocaleString('ru'),
+      lichess:{groups:d.groups,perPlayer:d.count,since:d.since,until:d.until,ids:list.map(g=>g.lichess.id)},
+      mode:'smart',count:list.length,duplicates:0,skipped:0,needed:0,saved:0,targets:list.length,done:0};
+    for(const [i,g] of list.entries()){
+      meta.needed+=plan(g).indices.length;
+      if(i%10===0)await new Promise(r=>setTimeout(r,0));
+    }
+    await register(meta,list,true);
+    pending=null;$('lcNames').value='';$('lcFiles').value='';$('lcArenas').value='';
+    describe('Готово · '+list.length+' партий. Выборка открыта ниже.');
+  }catch(e){
+    controller=null;
+    describe(e.name==='AbortError'?'Пауза. Сбор сохранён.':'Сбор остановлен · '+e.message);
+  }
+});
+async function register(meta,list,finish=false){
+  await write((runs,store)=>{if(finish)store.delete(draftKey);runs.put(meta,meta.id);list.forEach((g,i)=>store.put(g,[meta.id,i]));});
   run=meta;games=list;$('history').prepend(new Option(run.title,run.id));$('history').value=run.id;display();
 }
 $('copy').onclick=()=>task(async()=>{
@@ -207,6 +280,13 @@ task(async()=>{
   const r=indexedDB.open('last-plan-style',1);
   r.onupgradeneeded=()=>{r.result.createObjectStore('runs');r.result.createObjectStore('games');};
   db=await request(r);
+  pending=await request(db.transaction('games').objectStore('games').get(draftKey));
+  if(pending){
+    const groups=Object.keys(pending.groups);
+    $('lcFirst').value=groups[0];$('lcLast').value=groups.at(-1);
+    $('lcPeople').value=pending.people;$('lcCount').value=pending.count;
+    describe('Сохранён незавершённый сбор.');
+  }
   const runs=await request(db.transaction('runs').objectStore('runs').getAll());
   for(const x of runs.sort((a,b)=>(b.created||0)-(a.created||0)))$('history').add(new Option(x.title,x.id));
   if(runs.length)await load(runs[0].id);

@@ -57,7 +57,7 @@ export function normalize(g,filter=[]){
     if(m.lan!==u)throw Error('Ход не совпадает с записью.');
   }
   const {players,moves,date,clock,resultRaw,termination,event,round,url}=g;
-  return {players,moves,date,clock,resultRaw,termination,event,round,url,targets,roots};
+  return {players,moves,date,clock,resultRaw,termination,event,round,url,targets,roots,...(g.lichess?{lichess:g.lichess}:{})};
 }
 export async function readStudies(files,names='',progress=()=>{}){
   const filter=names.split(/[;\n]/).map(norm).filter(Boolean);

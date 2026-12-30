@@ -73,7 +73,7 @@ export async function study(run,games,active,status){
     for(let i=results.length;i<games.length;i++){
       if(!active())break;
       const g=games[i];
-      results.push({players:g.players,date:g.date,clock:g.clock,sides:measure(g)});
+      results.push({players:g.players,date:g.date,clock:g.clock,sides:measure(g),...(g.lichess?{lichess:{id:g.lichess.id,group:g.lichess.group,source:g.lichess.source}}:{})});
       status('V7 · '+results.length+' из '+games.length);
       if(results.length%50===0)await put(db,id,{games:results});
       await new Promise(resolve=>setTimeout(resolve,0));
@@ -86,7 +86,7 @@ export async function study(run,games,active,status){
   if(!summary.permutation)summary.permutation=await permutation(results,reference7,active);
   if(!active()||!summary.permutation)return;
   report={schema:'last-plan.position.v1',detector:'STYLE_V7',reference:reference7.id,source:run.id,
-    sourceDone:run.done,axes:keys,summary,games:results};
+    sourceDone:run.done,cohort:run.lichess,axes:keys,summary,games:results};
   if(!saved?.summary)await put(db,id,report);
   render(summary);$('positionFile').hidden=false;
   $('positionGo').textContent='Открыть результаты V7';

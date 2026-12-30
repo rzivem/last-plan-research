@@ -18,6 +18,32 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <body><main><a href="./">‹ Все исследования</a>
 <h1>Исследование стиля · V6 и V7</h1>
 <section>
+<h2>Lichess · разобранные партии</h2>
+<p>Рейтинговый рапид 10+0 за 180 дней. Оба игрока в одной сотне Lichess на момент игры. Без титулов, ботов и предварительных рейтингов.</p>
+<div class="grid">
+<label>Первая сотня<select id="lcFirst"></select></label>
+<label>Последняя сотня<select id="lcLast"></select></label>
+<label>Игроков на сотню<input id="lcPeople" type="number" min="1" max="100" value="5"></label>
+<label>Партий на игрока<input id="lcCount" type="number" min="1" max="60" value="5"></label>
+</div>
+<details><summary>Как набирается выборка</summary>
+<p>Ищем игроков через публичные арены Lichess и их соперников. Выбираем последние подходящие партии из недавних разобранных игр каждого игрока. В исследование входит только его сторона. Повторы по ID из готовых сборов исключаются.</p>
+<p>До 2000 партий за раз. После 300 запросов можно продолжить. Если квота не заполнена, выборка остаётся в черновике. Анализированные партии могут отличаться от всех партий рапида.</p>
+<label>Стартовые ники Lichess · необязательно<textarea id="lcNames" rows="2" placeholder="Через пробел"></textarea></label>
+</details>
+<details><summary>Собрать из арен или файлов</summary>
+<label>ID арен 10+0 через пробел<input id="lcArenas" placeholder="Например, LTPsiUkJ"></label>
+<p>Для арены лучше начать с одной партии на игрока. Сайт проверит оценки в выгрузке турнира. Оставь ID и файлы пустыми для автоматического поиска по игрокам.</p>
+<label>Файлы из <a href="https://database.lichess.org/" target="_blank" rel="noopener">открытой базы</a> · PGN, GZ или ZST при поддержке браузером<input id="lcFiles" type="file" multiple></label>
+<p>Если выбраны файлы, поиск идёт только в них. Учитываются партии с оценками за те же 180 дней. Серии заполняются в порядке файла. При паузе сохраняются полные серии. Для продолжения снова выбери файлы.</p>
+</details>
+<button id="lcStart" class="primary" disabled>Собрать партии</button>
+<button id="lcStop" hidden>Пауза сбора</button>
+<p id="lcProgress" role="status"></p><small id="lcGroups"></small>
+<button id="lcClear" hidden>Сбросить черновик</button>
+<p>Оценки Lichess сохраняются в полном JSON. V7 работает сразу по ходам. Риск, упрощение и материализм требуют MultiPV. Для них отдельно запусти V6 и повтори V7.</p>
+</section>
+<section>
 <h2>Новая выборка</h2>
 <label>Партии PGN или отчёты Research (JSON, ZIP)
 <input id="files" type="file" multiple></label>
@@ -66,4 +92,4 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <p>Проверка использует готовые варианты Stockfish. При остановке её можно запустить заново. Подробные результаты доступны в JSON.</p></details>
 <div id="stats"></div>
 </section>
-</main><script type="module" src="./style-ui.js?v=7"></script></body></html>
+</main><script type="module" src="./style-ui.js?v=7.1"></script></body></html>
