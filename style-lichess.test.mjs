@@ -152,3 +152,25 @@ test('arena series cannot share either participant with historical or newly acce
   await collectFiles(d,[],new Set(),new AbortController().signal,()=>{},()=>{},['arena123'],guard);
   assert.ok(complete(d));assert.equal(new Set(d.games.flatMap(g=>g.players.map(p=>p.name.toLowerCase()))).size,4);
 });
+
+import {rapidEstimate,rapidExport,rapidRange} from './style-rapid.js';
+test('rapid anchors, interpolation, limits and monotonicity',()=>{
+  for(const [r,n] of [[600,177],[800,369],[1500,1259],[1550,1324],[2000,1990],[2400,2417]])assert.equal(rapidEstimate(r),n);
+  for(const r of [null,NaN,'1500',599,2401])assert.equal(rapidEstimate(r),null);
+  for(let i=601;i<=2400;i++)assert.ok(rapidEstimate(i)>=rapidEstimate(i-1));
+  assert.equal(rapidRange(800,2199),'≈ 369–2212');
+});
+test('both sides, native grouping and cached full/V7 exports',()=>{
+  const g=convert(game('b1234567',1500),draft(1500,1500,1,1),'alice');
+  assert.equal(g.lichess.group,1500);
+  assert.deepEqual(g.players.map(p=>[p.rating,p.chessComRapidEstimate,p.chessComRapidBand]),[[1500,1259,1200],[1501,1260,1200]]);
+  const players=g.players.map(({name,rating})=>({name,rating}));
+  const old={...g,players},v7={players,clock:g.clock,lichess:{id:g.lichess.id},sides:[]};
+  const other={players,clock:g.clock},blitz={...old,clock:'180+0'};
+  const data=rapidExport([old,v7,other,blitz]);
+  assert.deepEqual(data.games.slice(0,2).map(x=>x.players),[g.players,g.players]);
+  assert.equal(data.games[2],other);assert.equal(data.games[3],blitz);
+  assert.equal(players[0].chessComRapidEstimate,undefined);
+  assert.equal(rapidExport([old],false).games,undefined);
+  assert.deepEqual(rapidExport(data.games),data);
+});

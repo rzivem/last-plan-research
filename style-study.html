@@ -26,6 +26,7 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <label>Игроков на сотню<input id="lcPeople" type="number" min="1" max="100" value="5"></label>
 <label>Партий на игрока<input id="lcCount" type="number" min="1" max="60" value="5"></label>
 </div>
+<p><b id="lcRapid" aria-live="polite"></b><br>Квоты по Lichess. Оценка для обоих игроков по <a href="https://chessstats.gg/stats/chesscom-vs-lichess" target="_blank" rel="noopener">ChessStats</a> (10+0) сохраняется в полном JSON и V7. Вне 600–2400 оценка не рассчитывается.</p>
 <label style="display:flex;align-items:center;gap:8px"><input id="lcStrict" type="checkbox" checked style="width:auto;margin:0"> Исключать всех участников прошлых исследований</label>
 <small id="lcHistorySize"></small>
 <details><summary>Учесть файлы прежних исследований</summary>
@@ -100,4 +101,4 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <p>Проверка использует готовые варианты Stockfish. При остановке её можно запустить заново. Подробные результаты доступны в JSON.</p></details>
 <div id="stats"></div>
 </section>
-</main><script type="module" src="./style-ui.js?v=7.3"></script></body></html>
+</main><script type="module" src="./style-ui.js?v=7.4"></script></body></html>

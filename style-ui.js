@@ -1,5 +1,6 @@
-import {collectFiles,collect,complete,draft,enqueue,reconcile,addHistory,historyFromReport} from './style-lichess.js?v=2';
-import {showLab,study} from './style-lab.js?v=7.2';
+import {rapidExport,rapidRange,rapidEstimate} from './style-rapid.js';
+import {collectFiles,collect,complete,draft,enqueue,reconcile,addHistory,historyFromReport} from './style-lichess.js?v=3';
+import {showLab,study} from './style-lab.js?v=7.4';
 import {schema,readStudies,plan,processGame,summarize,levels,legacyLevels,detector,detect} from './style-study.js?v=6.3';
 import {reference as v5Reference} from './style-v5.js?v=5';
 import {reference} from './style-v6.js?v=6';
@@ -54,6 +55,8 @@ function display(){
   $('mode').querySelector('[value=off]').disabled=!!run.lichess&&!run.saved;
   $('info').textContent=games.length+' партий · '+run.targets+' сторон · '+run.needed+' позиций · '+run.saved+' готовых · '+run.duplicates+' повторов · исключено '+run.skipped;
   if(run.lichess)$('info').textContent='Lichess · '+run.lichess.perPlayer+' партий на игрока · '+games.length+' партий с оценками · '+run.needed+' позиций для MultiPV';
+  const ratings=games.flatMap(g=>g.lichess&&g.clock==='600+0'?g.targets.map(j=>rapidEstimate(g.players[j].rating)):[]).filter(Number.isFinite);
+  if(ratings.length)$('info').textContent+=' · Chess.com Rapid ≈ '+Math.min(...ratings)+'–'+Math.max(...ratings)+' (по выбранным сторонам с оценкой)';
   status((legacy()?'Архив '+version()+' · ':'V6 · ')+'Обработано '+run.done+' из '+games.length);
   if(!run.done)return;
   const {players,overall}=summarize(games.slice(0,run.done),version());
@@ -129,6 +132,11 @@ const field=id=>+$(id).value;
 for(let n=400;n<=2400;n+=100){
   for(const id of ['lcFirst','lcLast'])$(id).add(new Option(n+'–'+(n+99),n,false,n===(id==='lcFirst'?1000:1500)));
 }
+function previewRapid(){
+  $('lcRapid').textContent='Chess.com Rapid · '+rapidRange(field('lcFirst'),field('lcLast')+99);
+}
+for(const id of ['lcFirst','lcLast'])$(id).addEventListener('change',previewRapid);
+previewRapid();
 function describe(message=''){
   const d=pending;
   $('lcStop').hidden=!controller;
@@ -141,11 +149,11 @@ function describe(message=''){
   if(!d)return;
   $('lcStrict').checked=d.historyStrict!==false;
   const groups=Object.keys(d.groups);
-  $('lcFirst').value=groups[0];$('lcLast').value=groups.at(-1);
+  $('lcFirst').value=groups[0];$('lcLast').value=groups.at(-1);previewRapid();
   $('lcPeople').value=d.people;$('lcCount').value=d.count;
   for(const [k,n] of Object.entries(d.groups)){
     const row=document.createElement('div');row.className='line';
-    row.textContent=k+'–'+(+k+99)+' · '+n+' из '+d.people+' игроков · '+n*d.count+' партий';
+    row.textContent=k+'–'+(+k+99)+' · Chess.com '+rapidRange(+k,+k+99)+' · '+n+' из '+d.people+' игроков · '+n*d.count+' партий';
     $('lcGroups').append(row);
   }
   if(d.repaired)$('lcGroups').append('Исключено из старого черновика · '+d.repaired+' партий. ');
@@ -325,7 +333,7 @@ $('audit').onclick=()=>task(async()=>{
 });
 function download(full){
   const data={schema,detector:run.detector||'STYLE_V4',reference:legacy()?(version()==='STYLE_V5'?v5Reference:undefined):reference,engine:'Stockfish 19 lite',levels:version()==='STYLE_V4'?legacyLevels:levels,pov:'side-to-move',plyBase:0,
-    run,summary:summarize(games.slice(0,run.done)),games:full?games:undefined};
+    run,summary:summarize(games.slice(0,run.done)),...rapidExport(games,full)};
   const link=document.createElement('a');
   link.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
   link.download='last-plan-style-'+(full?'full':'summary')+'-'+Date.now()+'.json';

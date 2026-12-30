@@ -1,3 +1,4 @@
+import {rapidPlayer} from './style-rapid.js';
 import {Chess} from './vendor/chess.js';
 
 const band=r=>Math.floor(r/100)*100;
@@ -49,7 +50,7 @@ export function convert(g,d,name){
     if(!c.isCheckmate())return;
     evaluations.push(null);
   }
-  return {players:pair.map(p=>({name:p.user.name,rating:p.rating})),moves,targets:[j],roots:[],
+  return {players:pair.map(p=>rapidPlayer({name:p.user.name,rating:p.rating})),moves,targets:[j],roots:[],
     date:g.createdAt,clock:'600+0',termination:g.status,url:'https://lichess.org/'+g.id,
     resultRaw:g.winner==='white'?'1-0':g.winner==='black'?'0-1':'1/2-1/2',
     lichess:{id:g.id,group,evaluations,source:g.studySource||'user'}};

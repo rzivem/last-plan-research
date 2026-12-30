@@ -1,3 +1,4 @@
+import {rapidExport} from './style-rapid.js';
 import {labels,keys,measure} from './style-position.js?v=7';
 import {analyze,permutation,calibrateProfiles} from './style-calibration.js?v=7.2';
 import {reference7} from './style-reference7.js?v=7';
@@ -113,7 +114,7 @@ export async function study(run,games,active,status){
 $('positionFile').onclick=()=>{
   if(!report)return;
   const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob([JSON.stringify(report)],{type:'application/json'}));
+  a.href=URL.createObjectURL(new Blob([JSON.stringify({...report,...rapidExport(report.games)})],{type:'application/json'}));
   a.download='last-plan-position-v7-'+Date.now()+'.json';
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
 };
