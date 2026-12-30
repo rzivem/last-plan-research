@@ -1,13 +1,14 @@
-import {planBatch,auditNext} from './research-audit.js?v=2';
-import {auditSummary} from './research-core.js?v=14';
+import {reportV8} from './detector-v8.js?v=1';
+import {planBatch,auditNext} from './research-audit.js?v=3';
+import {auditSummary} from './research-core.js?v=15';
 import {openBands,splitSeries,validateWindow} from './research-series.js?v=1';
 import {seriesStats} from './research-window.js?v=1';
-import {processQueue,detector} from './research-queue.js?v=2';
+import {processQueue,detector} from './research-queue.js?v=3';
 import {HISTORY,studyIds,recordIds,upgradeHistory,gameHistory} from './research-history.js?v=2';
 import {createPool,speeds} from './research-pool.js?v=5';
 import {compareVersions} from './detector-v7.js?v=1';
 import {families} from './priorities.js?v=2';
-import {summary,opponentSummary,exportStudy} from './research-core.js?v=14';
+import {summary,opponentSummary,exportStudy} from './research-core.js?v=15';
 import {stopEngine,releaseEngine} from './research-engine.js?v=6';
 import {GROUPS,CAUSES} from './weaknesses.js?v=8';
 import {savedRuns,readFiles,batchRuns,nextIndex,reportsZip} from './research-batch.js?v=10';
@@ -157,6 +158,42 @@ function draw(){
     const practical=document.createElement('details'),title=document.createElement('summary');
     title.textContent='Реализация ошибок · эксперимент';practical.append(title);
     const pct=v=>v==null?'—':(100*v).toFixed(1)+'%';
+    const v8=reportV8(games,run.target),counts8=v8.confidence;
+    const block=document.createElement('details'),head8=document.createElement('summary');
+    head8.textContent='Детектор v8 · '+v8.covered+' / '+n+' партий';
+    block.append(head8);box.append(block);
+    const note8=t=>{const el=document.createElement('p');el.textContent=t;block.append(el)};
+    if(v8.covered<n)note8('Для старых партий выбери «Пересчитать без Stockfish».');
+    if(v8.covered){
+      line('Нераспределённый вес',pct(v8.weightRate),block);
+      line('С учётом реализации',pct(v8.practicalRate),block);
+      line('Материальные причины · совпали / вероятны / гипотезы',
+        ['confirmed','probable','hypothesis'].map(k=>counts8[k]||0).join(' / '),block);
+      line('Прежние причины на проверку',counts8.review||0,block);
+      note8('Совпадение на разных глубинах даёт 100% веса группе, вероятная причина — 50%, гипотеза — 0%. Остаток сохраняется без причины. Прежние причины v6 пока сохранены. Совпадение оценок не гарантирует верность объяснения.');
+      for(const [k,name] of Object.entries({wide:'Много вариантов',several:'Несколько вариантов',precise:'Точный ход',defense:'Защита',advantage:'Сохранение преимущества',equality:'Сохранение равенства',insufficient:'Недостаточно данных'}))line('Ошибки · '+name,v8.decisions[k]||0,block);
+      note8('Варианты оцениваются среди проверенных ходов. Ниже указан практический вес на 100 решений. Для каждой группы действует ограничение 4 на партию.');
+      const fmt=n=>n==null?'—':n.toFixed(2);
+      const showRates=x=>{for(const [k,name] of Object.entries(families))line(name,fmt(x.families[k]),block)};
+      showRates(v8.training);
+      const p=v8.player;
+      if(p){
+        line('Соперники '+p.lo+'–'+(p.lo+99),p.current,block);
+        line('Добрано из предыдущей сотни',p.supplement.length,block);
+        note8('Из последних 100 берём до 20 партий текущей сотни. Если их меньше 10, добираем по 10 пунктов вниз. Каждые 50 пунктов вес падает вдвое. Учитывается рейтинг игрока в последней партии.');
+        line('С поправкой на соперников',fmt(p.matched.per100),block);
+        if(p.reference){
+          note8('Игрок / ориентир группы · 10+0. В каждой сотне 100 партий. При малой выборке сравнение предварительное.');
+          for(const [k,name] of Object.entries(families))line(name,fmt(p.matched.families[k])+' / '+fmt(p.reference[k]),block);
+        }else showRates(p.matched);
+        note8('Динамика по всем соперникам, от новых партий к старым. Меньшее значение означает меньшие потери.');
+        for(const [i,t] of p.periods.entries()){
+          const older=p.periods[i+1],diff=t.complete&&older?.complete&&t.per100!=null&&older.per100!=null?t.per100-older.per100:null;
+          line('Партии '+(10*i+1)+'–'+(10*i+t.games)+(t.complete?'':' · неполный период'),fmt(t.per100)+(diff==null?'':' ('+(diff>0?'+':'')+fmt(diff)+')'),block);
+          showRates(t);
+        }
+      }
+    }
     const experimentV7=compareVersions(games,run.target),panel=document.createElement('details');
     const heading=document.createElement('summary');
     heading.textContent='Сравнение v6 и v7 · '+experimentV7.covered+' / '+n+' партий';
@@ -472,7 +509,7 @@ async function start(fresh){
       if(performance.now()-lastPaint<120)return;
       lastPaint=performance.now();showRate();
       const box=$('lanes'),main=slots[0].job||availableJobs[0]||detecting;
-      const label=w=>w.targets?'углубление '+w.next+' / '+w.targets.length:
+      const label=w=>w.probe?'v8 · глубина '+w.probe.depth+' · '+w.next+' / '+w.targets.length:w.targets?'углубление '+w.next+' / '+w.targets.length:
         'позиции '+w.a.whiteCp.length+' / '+(w.g.moves.length+1);
       if(main)status(main.g.players.map(p=>p.name).join(' — ')+' · '+(main===detecting?'детектор':label(main)));
       const rows=[];
@@ -562,7 +599,7 @@ function settings(){
   if(cohort)$('plan').textContent=n+' групп · '+n*Number($('people').value)+' игроков · '+total*Number($('people').value)+' партий · ZIP по игрокам';
   $('cap').disabled=single;$('capLabel').hidden=single;$('interval').hidden=!single;
   $('ratingLabel').textContent=multi?'Первая сотня':single?'Рейтинг игрока':'Рейтинг обоих';
-  $('smartNote').hidden=$('depth').value!=='smart';
+  $('smartNote').hidden=$('depth').value!=='smart'&&$('depth').value!=='smart8';
   $('sourceHint').textContent=cohort?'Можно ограничить поиск списком игроков.':single?'Можно указать один ник или список для случайного выбора одного игрока.':'Поиск только по трём последним доступным месяцам указанных игроков.';
   $('hint').textContent=single?'Для проверки персональных ориентиров. Все партии игрока должны попасть в выбранный период и его рейтинговую группу. Неполные серии пропускаются.':multi?'Оба игрока входят в одну сотню. Лимит партий на игрока общий для всех групп.':'Рейтинг обоих проверяется на момент игры.';
 }
@@ -572,11 +609,11 @@ $('kind').onchange=()=>{
   settings();
 };
 settings();
-function depthOptionsFromRun({smart,deep,limits,threshold}){return {smart,deep,limits,threshold};}
+function depthOptionsFromRun({smart,deep,limits,threshold,v8}){return {smart,deep,limits,threshold,v8};}
 function depthOptions(value=$('depth').value){
-  const smart=value==='smart';
+  const smart=value==='smart'||value==='smart8';
   const [d,t]=smart?[10,120]:value.split(',').map(Number);
-  return {smart,...(smart?{deep:{d:14,t:1000},threshold:4}:{}),limits:{d,t}};
+  return {smart,v8:value==='smart8',...(smart?{deep:{d:14,t:1000},threshold:4}:{}),limits:{d,t}};
 }
 $('form').onsubmit=e=>{
   e.preventDefault();

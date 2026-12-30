@@ -1,4 +1,4 @@
-import {finishGame,replay} from './research-core.js?v=14';
+import {finishGame,replay} from './research-core.js?v=15';
 import {readyBook} from './research-engine.js?v=6';
 import {openingCatalog} from './openings.js?v=3';
 

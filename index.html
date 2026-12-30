@@ -17,7 +17,7 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 </style></head>
 <body><main><a href="https://rzivem.github.io/last-plan/">‹ Last Plan</a>
 <h1>Исследования партий</h1>
-<small>Детектор ошибок v7 · сравнение с v6 · реализация ошибок v2</small>
+<small>Детектор ошибок v8 · сравнение с v6 и v7 · реализация ошибок v2</small>
 <p><a href="./lichess.html">Задачи Lichess · обычные и обратные →</a></p>
 <p><a href="./style-study.html">Исследование стиля · STYLE_V6 →</a></p>
 <section style="margin-top:14px">
@@ -73,8 +73,8 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <label id="capLabel">На игрока до<input id="cap" type="number" inputmode="numeric" min="1" max="500" value="1" required></label>
 </div>
 
-<p id="plan"></p><label style="display:block;margin-top:12px">Глубина Stockfish<select id="depth"><option value="smart" selected>Умная · 0,12 с → 1 с</option><option value="10,120">Проба · 10 / 0,12 с</option><option value="12,500">Быстро · 12 / 0,5 с</option><option value="14,1000">Обычно · 14 / 1 с</option><option value="18,2500">Глубоко · 18 / 2,5 с</option></select></label>
-<small id="smartNote">Быстрый проход до глубины 10. При падении шансов от 4 п. п. или пропущенном мате — повторный расчёт до глубины 14 с лимитом 1 с на позицию.</small>
+<p id="plan"></p><label style="display:block;margin-top:12px">Глубина Stockfish<select id="depth"><option value="smart8">Умная v8 · 10 → 14 → 16/18</option><option value="smart" selected>Умная · 0,12 с → 1 с</option><option value="10,120">Проба · 10 / 0,12 с</option><option value="12,500">Быстро · 12 / 0,5 с</option><option value="14,1000">Обычно · 14 / 1 с</option><option value="18,2500">Глубоко · 18 / 2,5 с</option></select></label>
+<small id="smartNote">Быстрый проход до глубины 10. При падении шансов от 4 п. п. или пропущенном мате — повторный расчёт до глубины 14 с лимитом 1 с на позицию. В режиме v8 материальные гипотезы и спорная тактика дополнительно проверяются до 16, при расхождении — до 18.</small>
 <details><summary>Свои источники</summary>
 <label>Свои ники Chess.com через пробел<textarea rows="2" id="names" placeholder="По умолчанию случайные игроки"></textarea></label>
 <small id="sourceHint">Если указать ники, поиск ограничится тремя последними доступными месяцами этих игроков.</small>
@@ -86,4 +86,4 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <p>Только рейтинговые партии в обычные шахматы. <span id="hint">Рейтинг обоих проверяется на момент игры.</span> Партии выбираются случайно из недавних архивов игроков из открытых списков Chess.com и их соперников. У игроков разные шансы попасть в выборку.</p>
 </form>
 <p>Оставь вкладку открытой и экран включённым. Фоновая работа зависит от системы. Данные хранятся в этом браузере отдельно от профиля. Скачай JSON до очистки данных сайта.</p>
-</main><script type="module" src="./research.js?v=19"></script></body></html>
+</main><script type="module" src="./research.js?v=20"></script></body></html>

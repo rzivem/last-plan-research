@@ -1,5 +1,6 @@
+import {inspectV8} from './detector-v8.js?v=1';
 import {mergeReports,reusable,selectChecks,nextStage,disputed} from './research-focus.js?v=1';
-import {replay,replaceScore} from './research-core.js?v=14';
+import {replay,replaceScore} from './research-core.js?v=15';
 
 // Time limits are ceilings, never evidence of achieved depth.
 export const limits={16:3500,18:8000,20:16000,22:30000};
@@ -222,5 +223,42 @@ async function finish(ctx,w,game,checks){
   const positions=Object.entries(w.results).map(([i,x])=>({i:+i,original:x.original,passes:x.passes,
     usedDepth:x.used?.depth??null}));
   game.analysis.audit={version:1,mode:ctx.run.preview?.focused?'extended':'full',checks,positions,workerLoad:ctx.pool.stats.speed};
+  if(game.v7?.version===7)game.v8=inspectV8(game);
   check();await complete(w,game);
+}
+
+// A normal smart job keeps its existing ordered queue. Each extra stage
+// stores only selected pairs, so a pause can resume at w.next.
+export function refineV8(w,game){
+ if(!game.v7)return false;
+ const a=w.a;
+ if(!w.probe){
+  const checks=planGame(game).checks.filter(x=>x.indices.length===2&&
+    (x.before?.material?.candidate||x.before?.loss>=10&&
+     (x.reasons.includes('multiPV')||['pin','missedPin','fork','missedFork','ignoredThreat','trade'].includes(x.before.cause))));
+  if(!checks.length)return false;
+  const ids=[...new Set(checks.flatMap(x=>x.indices))];
+  w.probe={checks,depth:16,positions:ids.map(i=>({i,original:oldScore(a,i),passes:[]}))};
+  w.targets=ids;w.next=0;return true;
+ }
+ const p=w.probe,now=evidence(game),next=new Set();
+ const original={best:[],whiteCp:[],mpv:[]};
+ for(const pos of p.positions)for(const k of Object.keys(original))original[k][pos.i]=pos.original[k];
+ for(const c of p.checks){
+  const after=now[c.i]??null;
+  c.after=after;c.flags=changes(c,after,original,a);
+  const updated=c.indices.some(i=>w.targets.includes(i));
+  if(updated)(c.rounds??=[]).push({depth:p.depth,after,flags:c.flags});
+  c.errorRetained=!!after;c.sameCandidate=c.before.material?.candidate?c.before.material.candidate===after?.material?.candidate:null;
+  const failed=c.indices.some(i=>{
+   const pos=p.positions.find(x=>x.i===i),last=pos.passes.at(-1);
+   return !last||last.depth<last.target||conflict(a,i)||pos.usedDepth!==a.depth[i];
+  });
+  c.outcome=failed?'inconclusive':disputed(c)?'changed':'stable';
+  if(p.depth===16&&(failed||disputed(c)||c.flags.includes('best')))for(const i of c.indices)next.add(i);
+ }
+ if(next.size){p.depth=18;w.targets=[...next];w.next=0;return true}
+ game.analysis.audit={version:1,mode:'smart-v8',checks:p.checks,positions:p.positions};
+ game.v8=inspectV8(game);
+ return false;
 }

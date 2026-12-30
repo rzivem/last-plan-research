@@ -1,3 +1,4 @@
+import {inspectV8,reportV8} from './detector-v8.js?v=1';
 import {seriesStats,purpose} from './research-window.js?v=1';
 import {inspectGame,compareVersions} from './detector-v7.js?v=1';
 import {scores,personal,reference,families} from './priorities.js?v=2';
@@ -99,6 +100,7 @@ export async function finishGame(g,a,fens,catalog,active=()=>true){
   }
   const game={...g,analysis,opening,events,sides};
   game.v7=await inspectGame(game,fens,active);
+  if(game.v7)game.v8=inspectV8(game);
   return game.v7?game:null;
 }
 // Each observation is one side of one analyzed game. Both the main
@@ -174,10 +176,10 @@ export function auditSummary(games){
 }
 export function exportStudy(run,games){
   games=games.map(g=>({...g,sides:g.sides.map(s=>({...s,weaknesses:enrich(g,s.weaknesses)}))}));
-  return {schema:'last-plan.research.v11',audit:auditSummary(games),comparison:compareVersions(games,run.target),reusedAnalysis:!!run.reuse&&!run.audit,createdAt:run.started,exportedAt:Date.now(),parameters:run.options,
+  return {schema:'last-plan.research.v11',v8:reportV8(games,run.target),audit:auditSummary(games),comparison:compareVersions(games,run.target),reusedAnalysis:!!run.reuse&&!run.audit,createdAt:run.started,exportedAt:Date.now(),parameters:run.options,
     sample:{purpose:purpose(run.target),series:seriesStats(games,run.target),frozen:!!run.frozen,sourceId:run.sourceId||null,target:run.target||null,method:run.target&&run.options.days?'Complete series within the anchored UTC window, bounded gaps between game ends, target rating only. Active player sample.':run.frozen?"Fixed saved sample. No new search.":run.options.single?'Single account, target rating only. Latest qualifying games first, minimum elapsed time between game ends. Random search favors active accounts.':'Random public player lists or supplied seeds, shuffled recent monthly archives and opponents; both ratings inclusive; unique rated standard games, min 2 plies. Not a uniform Chess.com sample.',
     archives:run.archives,lists:run.lists,accountsChecked:run.checked.length,requests:run.requests,completed:games.length,requested:run.options.count},
-    conventions:{audit:'analysis.audit is a historical paired check, zero-based indices. Reasons overlap. Stable refers to labels, not ground truth. Actual depth is recorded per pass. New scores replace only selected positions at equal or greater depth.',v7:{version:7,baseline:'v6 unchanged. Only covered games in comparison. Per-ply evidence: games[].v7.sides[].errors[].',
+    conventions:{v8:'Paired engine consistency, not human truth. Confirmed 1, probable 0.5, hypothesis 0. Existing v6 causes retained including review flags. Personal periods newest first, all opponents. Matched sample fills to ten from previous band, factor 2^(-step/5).',audit:'analysis.audit is a historical paired check, zero-based indices. Reasons overlap. Stable refers to labels, not ground truth. Actual depth is recorded per pass. New scores replace only selected positions at equal or greater depth.',v7:{version:7,baseline:'v6 unchanged. Only covered games in comparison. Per-ply evidence: games[].v7.sides[].errors[].',
       variants:{'v7-A':'stable delta >=2, loss >=5 pp','v7-B':'A or stable delta 1, loss >=10 pp','v7-C':'A with stable 2/4/6, both PV >=4 and aligned score (lost <= -80 or missed >=80 cp)'},
       levels:{A:'existing v6 label, not manually verified',B:'material candidate',C:'one-unit hypothesis',D:'unresolved'},
       decisions:'MultiPV within <2 pp of best, unique only among searched moves. Diagnostic, not cause.',

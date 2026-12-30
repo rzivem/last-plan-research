@@ -1,4 +1,5 @@
-import {emptyAnalysis,appendScore,replaceScore,replay,finishGame} from './research-core.js?v=14';
+import {refineV8} from './research-audit.js?v=3';
+import {emptyAnalysis,appendScore,replaceScore,replay,finishGame} from './research-core.js?v=15';
 import {deepTargets,readyBook} from './research-engine.js?v=6';
 import {openingCatalog} from './openings.js?v=3';
 
@@ -13,7 +14,7 @@ export function detector(active){
   async function analyze(job){
     if(fallback)return local(job);
     try{
-      worker??=new Worker('./research-detector-worker.js?v=2',{type:'module'});
+      worker??=new Worker('./research-detector-worker.js?v=3',{type:'module'});
       const result=await new Promise((ok,no)=>{
         abort=()=>no(Error('Пауза'));
         worker.onmessage=e=>ok(e.data);
@@ -67,7 +68,7 @@ export async function processQueue({run,games,pool,active,fill,save,complete,ana
   }
   function dispatch(slot,w){
     const s=stage(w),j=s.retry.shift()??s.issued++,i=s.deep?w.targets[j]:j;
-    const limits=s.deep?run.options.deep:run.options.limits;
+    const limits=w.probe?{d:w.probe.depth,t:w.probe.depth===16?4500:8000,audit:true}:s.deep?run.options.deep:run.options.limits;
     w.a.workerLoad=pool.stats.speed;
     slot.job=w;slot.running=true;
     launch(pool.compute(slot,s.fens[i],limits),r=>{
@@ -77,7 +78,14 @@ export async function processQueue({run,games,pool,active,fill,save,complete,ana
       let k=s.deep?w.next:w.a.whiteCp.length;
       while(s.buffer.has(k)){
         const result=s.buffer.get(k);s.buffer.delete(k);
-        if(s.deep){replaceScore(w.a,result,w.targets[k]);w.next++;}
+        if(w.probe){
+          const index=w.targets[k],pos=w.probe.positions.find(x=>x.i===index);
+          pos.passes.push({...result,target:w.probe.depth});
+          if(!result.terminal&&result.depth>=w.a.depth[index]){
+            replaceScore(w.a,result,index);pos.usedDepth=result.depth;
+          }
+          w.next++;
+        }else if(s.deep){replaceScore(w.a,result,w.targets[k]);w.next++;}
         else appendScore(w.a,result,k);
         dirty+=s.deep?5:1;k++;
       }
@@ -98,6 +106,9 @@ export async function processQueue({run,games,pool,active,fill,save,complete,ana
         const w=detecting=ready[0];
         launch(analyze(w),game=>{
           if(!game)throw Error('Разбор не завершён.');
+          if(!run.reuse&&run.options.smart&&run.options.v8&&refineV8(w,game)){
+            states.delete(w);detecting=null;dirty+=5;return;
+          }
           launch(complete(w,game),()=>{states.delete(w);detecting=null;});
         });
       }
