@@ -1,3 +1,4 @@
+import {showLab,study} from './style-lab.js?v=7';
 import {schema,readStudies,plan,processGame,summarize,levels,legacyLevels,detector,detect} from './style-study.js?v=6.1';
 import {reference as v5Reference} from './style-v5.js?v=5';
 import {reference} from './style-v6.js?v=6';
@@ -28,7 +29,7 @@ function save(i){
 }
 function lock(flag){
   busy=flag;
-  for(const id of ['read','copy','audit','history','go','files','names','mode','speed','full','summary'])$(id).disabled=flag;
+  for(const id of ['positionGo','positionFile','read','copy','audit','history','go','files','names','mode','speed','full','summary'])$(id).disabled=flag;
   $('pause').hidden=!active;
   if(!flag){
     $('go').disabled=!run||legacy()||run.done===games.length;
@@ -40,6 +41,8 @@ function lock(flag){
   }
 }
 function display(){
+  $('positionStatus').textContent='';
+  showLab(run,games);
   $('bar').max=games.length||1;$('bar').value=run?.done||0;
   $('stats').replaceChildren();
   $('copy').hidden=!run||!legacy();
@@ -119,6 +122,19 @@ $('copy').onclick=()=>task(async()=>{
     saved,mode:saved?'off':'smart',detector,done:0,started:false};
   await register(meta,list);
 });
+$('positionGo').onclick=()=>task(async()=>{
+  if(!run)return;
+  active=true;lock(true);
+  const progress=s=>{$('positionStatus').textContent=s;status(s);};
+  $('positionPause').hidden=false;
+  try{await study(run,games,()=>active,progress);}
+  finally{
+    $('positionPause').hidden=true;
+    if(!active)progress('V7 · пауза. Для продолжения снова нажми кнопку V7.');
+    active=false;
+  }
+});
+$('positionPause').onclick=()=>{active=false;};
 $('pause').onclick=()=>{active=false;stopEngine();status('Сохраняю…');};
 async function execute(){
   const current=await request(db.transaction('runs').objectStore('runs').get(run.id));

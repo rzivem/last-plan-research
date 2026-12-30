@@ -16,7 +16,7 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 #lanes b{color:#bde49e}#lanes small{display:block;margin-top:8px;font-size:12px}
 </style></head>
 <body><main><a href="./">‹ Все исследования</a>
-<h1>Исследование стиля · V6</h1>
+<h1>Исследование стиля · V6 и V7</h1>
 <section>
 <h2>Новая выборка</h2>
 <label>Партии PGN или отчёты Research (JSON, ZIP)
@@ -25,12 +25,27 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <textarea id="names" rows="2" placeholder="Carlsen, Magnus; Giri, Anish"></textarea></label>
 <small>Пустое поле — стороны по меткам StudySide, без меток — оба игрока. Используй имена из PGN без изменения порядка слов.</small>
 <button id="read">Подготовить выборку</button>
+<small>После подготовки выбери V7 для быстрого исследования или V6 для расчёта недостающих вариантов PGN.</small>
 </section>
 <section>
 <h2>Исследования</h2>
 <select id="history" aria-label="Сохранённые выборки"></select>
 <p id="info"></p>
 <button id="copy" hidden>Создать копию для V6</button>
+<div id="positionLab" hidden>
+<h2>V7 · позиционный эксперимент</h2>
+<p>Использует ходы и готовые оценки. Stockfish не запускается. Работает и с архивами.</p>
+<button class="primary" id="positionGo">Рассчитать или открыть V7</button>
+<p role="status" id="positionStatus"></p>
+<button id="positionPause" hidden>Пауза V7</button>
+<button id="positionFile" hidden>Скачать JSON V7</button>
+<details><summary>Как читать V7</summary>
+<p>Центр 5 задан по рапиду 600–1299. Крайние значения предварительные. Для балла нужно пять партий с наблюдениями. Без MultiPV три оси останутся пустыми. Для остальных доступна оценка по ходам, которая может измениться при добавлении MultiPV.</p>
+<p>Корреляция по половинам серии показывает, сохраняется ли порядок игроков. Для сравнения нужны четыре игрока с сериями от десяти партий. Если разброс близок к случайному, различия могут быть шумом.</p>
+</details>
+<div id="positionResults"></div>
+</div>
+<h2>V6 · анализ вариантов</h2>
 <div class="grid">
 <label>Stockfish<select id="speed"><option value="1">×1</option><option value="1.5" selected>×1,5</option><option value="2">×2</option><option value="3">×3</option><option value="4">×4</option><option value="5">×5</option></select></label>
 <label>Режим<select id="mode"><option value="smart">Умная глубина</option><option value="off">Без движка</option></select></label>
@@ -51,4 +66,4 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <p>Проверка использует готовые варианты Stockfish. При остановке её можно запустить заново. Подробные результаты доступны в JSON.</p></details>
 <div id="stats"></div>
 </section>
-</main><script type="module" src="./style-ui.js?v=6.1"></script></body></html>
+</main><script type="module" src="./style-ui.js?v=7"></script></body></html>

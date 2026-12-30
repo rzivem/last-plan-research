@@ -1,0 +1,101 @@
+import {labels,keys,measure} from './style-position.js?v=7';
+import {analyze,permutation} from './style-calibration.js?v=7';
+import {reference7} from './style-reference7.js?v=7';
+
+const $=id=>document.getElementById(id);
+const fmt=x=>Number.isFinite(x)?x.toFixed(2):'—';
+function line(parent,tag,text){
+  const node=document.createElement(tag);node.textContent=text;parent.append(node);return node;
+}
+function section(parent,title,open=false){
+  const d=document.createElement('details');d.open=open;line(d,'summary',title);parent.append(d);return d;
+}
+function render(summary){
+  const out=$('positionResults');out.replaceChildren();
+  if(!summary)return;
+  const players=Object.entries(summary.players).sort((a,b)=>b[1].games-a[1].games);
+  if(players.some(([,p])=>p.games>=10)){
+    const d=section(out,'Повторяемость по половинам серии',true);
+    for(const k of keys){
+      const t=summary.repeat[k],test=summary.permutation[k];
+      const row=line(d,'div','');row.className='line';
+      line(row,'span',labels[k]);line(row,'b',fmt(t.r)+' · '+t.pairs+' пар');
+      if(test)line(d,'small','Разброс '+fmt(test.observed)+' · случайный '+fmt(test.random));
+    }
+  }
+  for(const [name,p] of [['Вся выборка',summary.overall],...players]){
+    const d=section(out,name+' · '+p.games+' сторон',p===summary.overall);
+    line(d,'small','Баллы V7 · число партий с наблюдениями');
+    for(const k of keys){
+      const t=p.axes[k],row=line(d,'div','');row.className='line';
+      line(row,'span',labels[k]);line(row,'b',fmt(t.score)+' · '+t.n);
+    }
+    if(p.complete)line(d,'small','Первые 10 ходов · фианкетто '+Math.round(100*p.opening.fianchetto)+
+      '% · рокировка '+Math.round(100*p.opening.castle)+'% · ходы фланговых пешек '+fmt(p.opening.flank));
+  }
+}
+const request=r=>new Promise((resolve,reject)=>{
+  r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
+});
+let database;
+async function storage(){
+  if(!database){
+    const r=indexedDB.open('last-plan-style-position',1);
+    r.onupgradeneeded=()=>r.result.createObjectStore('records');
+    database=await request(r);
+  }
+  return database;
+}
+function put(db,id,value){
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction('records','readwrite');
+    tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
+    tx.objectStore('records').put(value,id);
+  });
+}
+let current,report;
+export function showLab(run,games){
+  // A paused engine pass may add lines without advancing the game counter.
+  const partial=run&&games[run.done]?.roots?.map(r=>r?.stage??'-').join(',')||'';
+  const id=run&&[run.id,run.done,run.started||false,partial,reference7.id].join('/');
+  $('positionLab').hidden=!id;
+  if(current!==id){
+    current=id;report=null;render(null);$('positionFile').hidden=true;
+    $('positionGo').textContent='Рассчитать или открыть V7';
+  }
+}
+export async function study(run,games,active,status){
+  status('V7 · открываю выборку');
+  const id=current,db=await storage();
+  const saved=await request(db.transaction('records').objectStore('records').get(id));
+  const results=saved?.games||[];
+  if(!saved?.summary){
+    for(let i=results.length;i<games.length;i++){
+      if(!active())break;
+      const g=games[i];
+      results.push({players:g.players,date:g.date,clock:g.clock,sides:measure(g)});
+      status('V7 · '+results.length+' из '+games.length);
+      if(results.length%50===0)await put(db,id,{games:results});
+      await new Promise(resolve=>setTimeout(resolve,0));
+    }
+    await put(db,id,{games:results});
+    if(!active())return;
+    status('V7 · проверка повторяемости');
+  }
+  const summary=saved?.summary||analyze(results,reference7);
+  if(!summary.permutation)summary.permutation=await permutation(results,reference7,active);
+  if(!active()||!summary.permutation)return;
+  report={schema:'last-plan.position.v1',detector:'STYLE_V7',reference:reference7.id,source:run.id,
+    sourceDone:run.done,axes:keys,summary,games:results};
+  if(!saved?.summary)await put(db,id,report);
+  render(summary);$('positionFile').hidden=false;
+  $('positionGo').textContent='Открыть результаты V7';
+  status('V7 · готово · '+games.length+' партий');
+}
+$('positionFile').onclick=()=>{
+  if(!report)return;
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(report)],{type:'application/json'}));
+  a.download='last-plan-position-v7-'+Date.now()+'.json';
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+};
