@@ -52,3 +52,32 @@ test('holdout does not affect the fitted reference, missing games never score',a
  assert.deepEqual(await permutation(series,reference7),{});
  assert.ok(Object.values(analyze([g],reference7).overall.axes).every(x=>x.score===null));
 });
+
+import {pilotScore,calibrateProfiles} from './style-calibration.js';
+test('pilot preserves centre, symmetry, missing data and controls sensitivity by coverage',()=>{
+ for(const key of keys){
+  const score=(x,n=40,c=n)=>pilotScore(key,x,n,c).score;
+  assert.equal(score(null),null);
+  assert.equal(score(5),5);
+  assert.equal(score(5.3,10),5.3);
+  assert.equal(score(5.3,40,0),5.3);
+  assert.ok(Math.abs(score(5.3)+score(4.7)-10)<1e-10);
+  if(['risk','space','dynamic'].includes(key)){
+    assert.ok(score(5.3)>score(5.3,20)&&score(5.3,20)>5.3);
+    assert.ok(score(5.3,40,20)<score(5.3,20));
+    assert.equal(score(5.3,100),score(5.3));
+  }else assert.equal(score(5.3),5.3);
+ }
+});
+test('pilot is stable across archive reloads and leaves the original diagnostics alone',()=>{
+ const sides=measure(sample),series=Array(40).fill({players:[{name:'a'},{name:'b'}],sides});
+ const summary=analyze(series,reference7);
+ const base=structuredClone(summary);
+ summary.players.a.axes.risk={score:5.25,n:40,layers:{choice:{games:40}},halves:[5.1,5.3]};
+ const applied=calibrateProfiles(summary);
+ assert.ok(applied.players.a.axes.risk.score>5.9);
+ assert.equal(applied.players.a.axes.risk.baseScore,5.25);
+ assert.deepEqual(applied.overall,base.overall);
+ assert.deepEqual(applied.repeat,base.repeat);
+ assert.deepEqual(calibrateProfiles(JSON.parse(JSON.stringify(applied))),JSON.parse(JSON.stringify(applied)));
+});

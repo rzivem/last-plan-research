@@ -59,7 +59,7 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <p id="info"></p>
 <button id="copy" hidden>Создать копию для V6</button>
 <div id="positionLab" hidden>
-<h2>V7 · позиционный эксперимент</h2>
+<h2>V7 · пробная калибровка</h2>
 <p>Использует ходы и готовые оценки. Stockfish не запускается. Работает и с архивами.</p>
 <button class="primary" id="positionGo">Рассчитать или открыть V7</button>
 <p role="status" id="positionStatus"></p>
@@ -67,6 +67,7 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <button id="positionFile" hidden>Скачать JSON V7</button>
 <details><summary>Как читать V7</summary>
 <p>Центр 5 задан по рапиду 600–1299. Крайние значения предварительные. Для балла нужно пять партий с наблюдениями. Без MultiPV три оси останутся пустыми. Для остальных доступна оценка по ходам, которая может измениться при добавлении MultiPV.</p>
+<p>Для индивидуальных профилей усиливаем риск, динамичность и пространство после 10 партий с выбором по MultiPV. Полная чувствительность достигается при 40 таких партиях и полном покрытии. У динамичности и пространства подтверждение слабее. Центр 5 сохранён. Другие оси, общий результат и проверка повторяемости остаются в исходной шкале.</p>
 <p>Корреляция по половинам серии показывает, сохраняется ли порядок игроков. Для сравнения нужны четыре игрока с сериями от десяти партий. Если разброс близок к случайному, различия могут быть шумом.</p>
 </details>
 <div id="positionResults"></div>
@@ -92,4 +93,4 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <p>Проверка использует готовые варианты Stockfish. При остановке её можно запустить заново. Подробные результаты доступны в JSON.</p></details>
 <div id="stats"></div>
 </section>
-</main><script type="module" src="./style-ui.js?v=7.1"></script></body></html>
+</main><script type="module" src="./style-ui.js?v=7.2"></script></body></html>

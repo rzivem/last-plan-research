@@ -130,3 +130,34 @@ export async function permutation(games,ref,active=()=>true,draws=500){
   }
   return out;
 }
+
+// Pilot frozen on 12 rapid profiles of 40 games each. The 500 permutations
+// and temporal diagnostics above always use the original coordinate system.
+// Never estimate a gain from the players currently on screen.
+const pilot={
+  risk:{observed:.217,random:.118,r:.695},
+  dynamic:{observed:.137,random:.110,r:.421},
+  space:{observed:.131,random:.098,r:.367}
+};
+export const calibration={id:'rapid40-pilot-1',pilot,targetSD:1.25,full:40,start:10};
+export function pilotScore(key,base,n,choices){
+  const fit=pilot[key];
+  const unchanged={score:Number.isFinite(base)?base:null,gain:1};
+  if(!fit||!Number.isFinite(base)||base<=0||base>=10||!(choices>calibration.start)||!(n>=choices))return unchanged;
+  const signal=Math.max(0,1-(fit.random/fit.observed)**2);
+  const maturity=Math.min(1,(choices-calibration.start)/(calibration.full-calibration.start));
+  const gain=1+(calibration.targetSD/fit.observed-1)*signal*maturity*choices/n;
+  // Apply on the log odds after the existing ten-game prior.
+  return {score:10/(1+Math.exp(-gain*Math.log(base/(10-base)))),gain};
+}
+export function calibrateProfiles(summary){
+  for(const p of Object.values(summary.players)){
+    for(const key of keys){
+      const a=p.axes[key];
+      if(!Object.hasOwn(a,'baseScore'))a.baseScore=a.score;
+      Object.assign(a,pilotScore(key,a.baseScore,a.n,a.layers.choice.games));
+    }
+  }
+  summary.calibration={...calibration,scope:'players.score',diagnostics:'baseScore'};
+  return summary;
+}

@@ -1,5 +1,5 @@
 import {collectFiles,collect,complete,draft,enqueue} from './style-lichess.js?v=1';
-import {showLab,study} from './style-lab.js?v=7.1';
+import {showLab,study} from './style-lab.js?v=7.2';
 import {schema,readStudies,plan,processGame,summarize,levels,legacyLevels,detector,detect} from './style-study.js?v=6.2';
 import {reference as v5Reference} from './style-v5.js?v=5';
 import {reference} from './style-v6.js?v=6';

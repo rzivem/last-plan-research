@@ -1,5 +1,5 @@
 import {labels,keys,measure} from './style-position.js?v=7';
-import {analyze,permutation} from './style-calibration.js?v=7';
+import {analyze,permutation,calibrateProfiles} from './style-calibration.js?v=7.2';
 import {reference7} from './style-reference7.js?v=7';
 
 const $=id=>document.getElementById(id);
@@ -23,12 +23,27 @@ function render(summary){
       if(test)line(d,'small','Разброс '+fmt(test.observed)+' · случайный '+fmt(test.random));
     }
   }
-  for(const [name,p] of [['Вся выборка',summary.overall],...players]){
+  const scaled=players.filter(([,p])=>Object.values(p.axes).some(a=>a.gain>1));
+  if(scaled.length){
+    const d=section(out,'Пробная шкала · сравнение игроков',true);
+    line(d,'small','Порядок чисел в строке — риск, динамичность, пространство. Звёздочка означает, что две половины серии по разные стороны от 5.');
+    for(const [name,p] of scaled){
+      const row=line(d,'div','');row.className='line';
+      line(row,'span',name).style.overflowWrap='anywhere';
+      line(row,'b',['risk','dynamic','space'].map(k=>{
+        const a=p.axes[k],[x,y]=a.halves;
+        const split=Number.isFinite(x)&&Number.isFinite(y)&&(x-5)*(y-5)<0;
+        return fmt(a.score)+(split?'*':'');
+      }).join(' / '));
+    }
+  }
+  for(const [name,p] of [['Вся выборка · исходная шкала',summary.overall],...players]){
     const d=section(out,name+' · '+p.games+' сторон',p===summary.overall);
-    line(d,'small','Баллы V7 · число партий с наблюдениями');
+    const adjusted=Object.values(p.axes).some(a=>a.gain>1);
+    line(d,'small',adjusted?'Исходный балл → пробный · партий с наблюдениями':'Баллы V7 · число партий с наблюдениями');
     for(const k of keys){
       const t=p.axes[k],row=line(d,'div','');row.className='line';
-      line(row,'span',labels[k]);line(row,'b',fmt(t.score)+' · '+t.n);
+      line(row,'span',labels[k]);line(row,'b',(t.gain>1?fmt(t.baseScore)+' → ':'')+fmt(t.score)+' · '+t.n);
     }
     if(p.complete)line(d,'small','Первые 10 ходов · фианкетто '+Math.round(100*p.opening.fianchetto)+
       '% · рокировка '+Math.round(100*p.opening.castle)+'% · ходы фланговых пешек '+fmt(p.opening.flank));
@@ -85,6 +100,9 @@ export async function study(run,games,active,status){
   const summary=saved?.summary||analyze(results,reference7);
   if(!summary.permutation)summary.permutation=await permutation(results,reference7,active);
   if(!active()||!summary.permutation)return;
+  // Reuse measurements from older checkpoints, including completed studies.
+  // baseScore makes this idempotent when a calibrated report is reopened.
+  calibrateProfiles(summary);
   report={schema:'last-plan.position.v1',detector:'STYLE_V7',reference:reference7.id,source:run.id,
     sourceDone:run.done,cohort:run.lichess,axes:keys,summary,games:results};
   if(!saved?.summary)await put(db,id,report);
