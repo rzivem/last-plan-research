@@ -96,6 +96,9 @@ export function plan(g){
     if(g.targets.includes(i%2)){
       if(c.inCheck())skip[i]='check';
       else if(c._moves().length<2)skip[i]='forced';
+      // evaluate() reconstructs a fresh board from FEN. Only these draw
+      // conditions survive FEN when there are two or more legal moves.
+      else if(c.isDrawByFiftyMoves()||c.isInsufficientMaterial())skip[i]='draw';
       else {indices.push(i);fens[i]=c.fen();}
     }
     c.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});
@@ -146,8 +149,8 @@ export function refinement(g,indices,sides,d){
   const cap=Math.max(0,Math.ceil(indices.length*(d===14 ? .25 : .05))-used);
   return jobs.sort((a,b)=>a.priority-b.priority||a.tie-b.tie).slice(0,cap);
 }
-export async function detect(g,active=()=>true,old=false){
-  const mpv=Array.from({length:g.moves.length},(_,i)=>g.targets.includes(i%2)?g.roots[i]?.mpv||[]:[]);
+export async function detect(g,active=()=>true,old=false,skip=plan(g).skip){
+  const mpv=Array.from({length:g.moves.length},(_,i)=>skip[i]!=='draw'&&g.targets.includes(i%2)?g.roots[i]?.mpv||[]:[]);
   const sides=[];
   for(const j of g.targets){
     const game={moves:g.moves,date:g.date,color:j?'black':'white',source:'study',termination:g.termination,
@@ -173,17 +176,23 @@ export async function processGame(g,pool,active,checkpoint,offline=false){
       if(d===10)g.batch={d,items:indices.filter(i=>!g.roots[i]).map(i=>({i,reason:'missing'}))};
       else{
         if(!indices.some(i=>g.roots[i]?.depth<d&&g.roots[i]?.stage<d))continue;
-        const preliminary=await detect(g,active);
+        const preliminary=await detect(g,active,false,skip);
         if(!preliminary)return false;
         g.batch={d,items:refinement(g,indices,preliminary,d)};
       }
     }
     const items=new Map(g.batch.items.map(x=>[x.i,x]));
-    const jobs=[...items.keys()].filter(i=>!g.roots[i]||g.roots[i].stage<d);
+    // Previously saved batches may still include a now excluded draw.
+    const jobs=[...items.keys()].filter(i=>fens[i]&&(!g.roots[i]||g.roots[i].stage<d));
     if(!jobs.length)continue;
     await pool.pass(fens,jobs,limits,async(i,r)=>{
       const old=g.roots[i],{reason:why,before}=items.get(i);
-      if(!r.mpv?.length)throw Error('Нет вариантов Stockfish');
+      if(r.terminal){
+        skip[i]='draw';
+        fens[i]=undefined;
+        return;
+      }
+      if(!r.mpv?.length)throw Error('Stockfish не вернул варианты на полуходе '+(i+1)+'. Нажми «Продолжить».');
       const trail=old?.trail||[];
       const fresh={mpv:r.mpv,depth:r.depth,depths:r.mpvDepths,source:'engine',ms:r.ms,why};
       const use=!old||r.depth>=old.depth;
@@ -194,12 +203,13 @@ export async function processGame(g,pool,active,checkpoint,offline=false){
     });
   }
   if(!active())return false;
-  const sides=await detect(g,active);
+  const sides=await detect(g,active,false,skip);
   if(!sides)return false;
   delete g.batch;
   g.sides=sides;
   const observed=new Set(sides.flatMap(s=>s.rows.map(r=>r.i)));
   for(const i of indices){
+    if(skip[i])continue;
     const state=classify(g,i);
     if(!observed.has(i))skip[i]=state==='eligible'?'no-contrast-or-suppressed':state;
   }

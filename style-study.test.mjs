@@ -150,3 +150,39 @@ test('V5 archive score is unchanged, rerunning the same roots does not mutate th
  const archive={...g,sides:[{j:1,rows:[{k:'risk',w:1,d:1,sign:1,choices:[],plus:1,minus:0,hit:1}]}]};
  assert.equal(summarize(Array(6).fill(archive),'STYLE_V5').players.C.traits.risk,7.5);
 });
+
+import {evaluate} from './research-engine.js';
+test('resume an old batch across a drawn FEN with legal moves and analyse later moves',async()=>{
+ const moves=[...Array(25).fill(['g1f3','g8f6','f3g1','f6g8']).flat(),'e2e4','e7e5'];
+ const g=normalize({players:[{name:'a'},{name:'b'}],moves,resultRaw:'*'});
+ const c=new Chess();
+ for(const u of moves.slice(0,100))c.move(u);
+ const drawn=c.fen();
+ assert.ok(c.moves().length>1);
+ assert.equal((await evaluate(drawn,{d:10,t:120})).terminal,true);
+ // Simulate the checkpoint made by the old scheduler just before the error.
+ g.batch={d:10,items:moves.map((_,i)=>({i,reason:'missing'}))};
+ for(let i=0;i<100;i++)g.roots[i]={depth:18,stage:10,mpv:[['g1f3',0],['e2e4',0]],trail:[]};
+ const seen=[];
+ const pool=createPool(2,active,async(fen,limits)=>{
+   seen.push(fen);
+   if(fen===drawn)return evaluate(fen,limits);
+   return score(fen);
+ });
+ assert.ok(await processGame(g,pool,active,()=>{}));
+ assert.equal(g.skip[100],'draw');
+ assert.equal(g.roots[100],undefined);
+ assert.ok(g.roots[101]?.mpv.length);
+ assert.equal(seen.length,1);
+ assert.equal(g.batch,undefined);
+});
+test('a terminal result is not a decision, an engine failure remains visible',async()=>{
+ const input=()=>normalize({...parsePgn(pgn),targets:[0]});
+ const g=input();
+ const pool=createPool(1,active,async fen=>fen===new Chess().fen()?{terminal:true,mpv:[]}:score(fen));
+ await processGame(g,pool,active,()=>{});
+ assert.equal(g.skip[0],'draw');
+ assert.ok(g.roots[2].mpv.length);
+ const broken=createPool(1,active,async()=>({mpv:[]}));
+ await assert.rejects(processGame(input(),broken,active,()=>{}),/полуходе 1/);
+});
