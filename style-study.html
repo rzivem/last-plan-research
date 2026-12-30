@@ -26,8 +26,15 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <label>Игроков на сотню<input id="lcPeople" type="number" min="1" max="100" value="5"></label>
 <label>Партий на игрока<input id="lcCount" type="number" min="1" max="60" value="5"></label>
 </div>
+<label style="display:flex;align-items:center;gap:8px"><input id="lcStrict" type="checkbox" checked style="width:auto;margin:0"> Исключать всех участников прошлых исследований</label>
+<small id="lcHistorySize"></small>
+<details><summary>Учесть файлы прежних исследований</summary>
+<label>Полный JSON или JSON V7 Lichess<input type="file" id="lcHistoryFiles" accept=".json,application/json" multiple></label>
+<button id="lcHistoryAdd">Добавить в список исключений</button>
+<p>История этого браузера учитывается автоматически. Добавь файлы с других устройств или из удалённой истории. Отключай исключение прошлых участников только для намеренного повторного исследования. Старые игры всё равно исключаются.</p>
+</details>
 <details><summary>Как набирается выборка</summary>
-<p>Ищем игроков через публичные арены Lichess и их соперников. Выбираем последние подходящие партии из недавних разобранных игр каждого игрока. В исследование входит только его сторона. Повторы по ID из готовых сборов исключаются.</p>
+<p>Ищем игроков через публичные арены Lichess и их соперников. Выбираем последние подходящие партии из недавних разобранных игр каждого игрока. В исследование входит только его сторона. Повтор игры и любого участника запрещён. Исследуемый игрок повторяется только в своей серии, соперники в ней разные.</p>
 <p>До 2000 партий за раз. После 300 запросов можно продолжить. Если квота не заполнена, выборка остаётся в черновике. Анализированные партии могут отличаться от всех партий рапида.</p>
 <label>Стартовые ники Lichess · необязательно<textarea id="lcNames" rows="2" placeholder="Через пробел"></textarea></label>
 </details>
@@ -93,4 +100,4 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <p>Проверка использует готовые варианты Stockfish. При остановке её можно запустить заново. Подробные результаты доступны в JSON.</p></details>
 <div id="stats"></div>
 </section>
-</main><script type="module" src="./style-ui.js?v=7.2"></script></body></html>
+</main><script type="module" src="./style-ui.js?v=7.3"></script></body></html>

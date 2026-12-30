@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {convert,draft,take,complete,enqueue,collect} from './style-lichess.js';
+import {convert,draft,take,complete,enqueue,collect,guardFor,reconcile,historyFromReport} from './style-lichess.js';
 import {normalize} from './style-study.js';
 import {measure} from './style-position.js';
 
@@ -32,11 +32,12 @@ test('strict series, quotas and historical IDs',()=>{
   const d=draft(1200,1300,1,2),seen=new Set(['z1234567']);
   take(d,'alice',[game(),game(),game('z1234567')],seen);
   assert.equal(d.games.length,0);
-  take(d,'bob',[game(),game('a1234568'),game('a1234569')],seen);
+  const other=game('a1234568');other.players.white.user.name='Dave';
+  take(d,'bob',[game(),other,game('a1234569')],seen);
   assert.equal(d.games.length,2);
   assert.ok(!complete(d));
   take(d,'carol',[game('b1234567',1320),game('b1234568',1320)].map(g=>{
-    g.players.white.user.name='Carol';return g;
+    g.players.white.user.name='Carol';g.players.black.user.name=g.id==='b1234567'?'Eve':'Frank';return g;
   }),seen);
   assert.ok(complete(d));
   assert.deepEqual(d.groups,{1200:1,1300:1});
@@ -75,7 +76,7 @@ test('streamed database PGN, duplicate, skipped middle eval, mate and balanced s
 `;
   const d=draft(1200,1200,1,2);
   assert.equal(convert(archiveRow(text.replace('[%eval -0.5]','')),d,'alice'),undefined);
-  const f=new File([text,text,text.replace('12345678','abcdefgh')], 'a.pgn');
+  const f=new File([text,text,text.replace('12345678','abcdefgh').replace('Bob','David')], 'a.pgn');
   await collectFiles(d,[f],new Set(),new AbortController().signal,()=>{},()=>{});
   assert.ok(complete(d));
   assert.deepEqual(d.games[0].lichess.evaluations,[{eval:-75},{eval:-50},{mate:-1},null]);
@@ -90,4 +91,64 @@ test('arena export filters out games with no analysis',async t=>{
   await collectFiles(d,[],new Set(),new AbortController().signal,()=>{},()=>{},['arena123']);
   assert.ok(complete(d));
   assert.equal(d.games[0].lichess.id,'a1234567');
+});
+function named(id,a,b,r=1234){
+  const g=game(id,r);
+  g.players.white.user.name=a;g.players.black.user.name=b;
+  return g;
+}
+test('all participants unique, except one target in its own series; history case-insensitive',()=>{
+  const d=draft(1200,1200,2,2),historical=new Set(['veteran','oldop']),
+    excluded=new Set(['z1234567']),guard=guardFor(d,historical);
+  enqueue(d,[['Veteran',1234],['Alice',1234]],guard);
+  assert.deepEqual(d.queue.map(x=>x.name),['alice']);
+  take(d,'alice',[named('a1234567','Alice','OldOp'),named('a1234568','Alice','Bob'),
+    named('a1234569','Alice','BOB')],excluded,guard);
+  assert.equal(d.games.length,0);
+  take(d,'alice',[named('a1234568','Alice','Bob'),named('a1234569','Alice','Ed')],excluded,guard);
+  assert.equal(d.games.length,2);
+  take(d,'bob',[named('b1234567','Bob','Frank'),named('b1234568','Bob','Gina')],excluded,guard);
+  assert.equal(d.games.length,2);
+  take(d,'carol',[named('b1234567','Carol','ALICE'),named('b1234568','Carol','Frank'),
+    named('b1234569','Carol','Gina')],excluded,guard);
+  assert.ok(complete(d));
+  assert.equal(guard.names.size,8);
+  assert.equal(d.games.length,4);
+  assert.ok(d.rejected.has('oldop'));
+});
+test('resume legacy draft, reject entire conflicting series and preserve valid series',()=>{
+  const d=draft(1200,1200,2,2),seen=new Set();
+  d.games=[named('a1234567','Alice','Bob'),named('a1234568','Alice','Carol'),
+    named('b1234567','Ed','Frank'),named('b1234568','Ed','Gina')].map((g,i)=>convert(g,d,i<2?'alice':'ed'));
+  d.groups[1200]=2;d.checked=['alice','ed'];
+  const {removed,guard}=reconcile(d,seen,new Set(['bob']));
+  assert.equal(removed,2);assert.equal(d.groups[1200],1);
+  assert.equal(d.games[0].players[0].name,'Ed');
+  assert.ok(d.queue.some(x=>x.name==='alice'));
+  take(d,'alice',[named('a1234567','Alice','Bob'),named('a1234569','Alice','Henry'),
+    named('a1234570','Alice','Irene')],seen,guard);
+  assert.ok(complete(d));assert.equal(d.games.length,4);
+});
+test('history import from both export formats, explicit resampling keeps old game IDs excluded',()=>{
+  const d=draft(1200,1200,1,1);
+  const a=convert(game(),d,'alice');
+  const h=historyFromReport({games:[a]},historyFromReport({games:[
+    {players:[{name:'CAROL'},{name:'Ed'}],lichess:{id:'b1234567'}},
+    {players:[{name:'Gina'},{name:'Frank'}],url:'https://lichess.org/c1234567'}
+  ]}));
+  assert.deepEqual([...h.names].sort(),['alice','bob','carol','ed','frank','gina']);
+  assert.equal(h.ids.size,3);
+  assert.throws(()=>historyFromReport({games:[{players:[{name:'Master'}]}]}));
+  const repeat=draft(1200,1200,1,1,now,false),guard=guardFor(repeat,h.names);
+  take(repeat,'alice',[a,named('a1234567','Alice','Bob'),named('a1234568','Alice','Gina')],h.ids,guard);
+  assert.ok(complete(repeat));assert.equal(repeat.games[0].lichess.id,'a1234568');
+});
+test('arena series cannot share either participant with historical or newly accepted games',async t=>{
+  const d=draft(1200,1200,2,1),h=new Set(['oldop']),guard=guardFor(d,h);
+  t.mock.method(globalThis,'fetch',async()=>new Response([
+    named('a1234567','Alice','OldOp'),named('a1234568','Alice','Bob'),
+    named('a1234569','Alice','Carol'),named('a1234570','Dave','Ed')
+  ].map(x=>JSON.stringify(x)).join('\n')));
+  await collectFiles(d,[],new Set(),new AbortController().signal,()=>{},()=>{},['arena123'],guard);
+  assert.ok(complete(d));assert.equal(new Set(d.games.flatMap(g=>g.players.map(p=>p.name.toLowerCase()))).size,4);
 });

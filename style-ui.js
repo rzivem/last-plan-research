@@ -1,6 +1,6 @@
-import {collectFiles,collect,complete,draft,enqueue} from './style-lichess.js?v=1';
+import {collectFiles,collect,complete,draft,enqueue,reconcile,addHistory,historyFromReport} from './style-lichess.js?v=2';
 import {showLab,study} from './style-lab.js?v=7.2';
-import {schema,readStudies,plan,processGame,summarize,levels,legacyLevels,detector,detect} from './style-study.js?v=6.2';
+import {schema,readStudies,plan,processGame,summarize,levels,legacyLevels,detector,detect} from './style-study.js?v=6.3';
 import {reference as v5Reference} from './style-v5.js?v=5';
 import {reference} from './style-v6.js?v=6';
 import {cohort,validate} from './style-validation.js?v=6';
@@ -30,9 +30,10 @@ function save(i){
 }
 function lock(flag){
   busy=flag;
-  for(const id of ['lcArenas','lcFiles','lcStart','lcClear','lcNames','positionGo','positionFile','read','copy','audit','history','go','files','names','mode','speed','full','summary'])$(id).disabled=flag;
+  for(const id of ['lcFirst','lcLast','lcPeople','lcCount','lcStrict','lcHistoryFiles','lcHistoryAdd','lcArenas','lcFiles','lcStart','lcClear','lcNames','positionGo','positionFile','read','copy','audit','history','go','files','names','mode','speed','full','summary'])$(id).disabled=flag;
   $('pause').hidden=!active;
   if(!flag){
+    for(const id of ['lcFirst','lcLast','lcPeople','lcCount','lcStrict'])$(id).disabled=!!pending;
     $('go').disabled=!run||legacy()||run.done===games.length;
     $('copy').disabled=!run;
     $('audit').disabled=!run||legacy()||run.done!==games.length;
@@ -93,10 +94,17 @@ async function load(id){
   if(!meta||list.length!==meta.count)throw Error('Неполная запись');
   run=meta;games=list;display();
 }
-async function task(fn){
+async function task(fn,exclusive=false){
   if(busy)return;
   lock(true);
-  try{await fn();}catch(e){report(e);}finally{lock(false);}
+  try{
+    if(exclusive&&navigator.locks){
+      await navigator.locks.request('last-plan-style-sample',{ifAvailable:true},async lock=>{
+        if(!lock)throw Error('Сбор или импорт уже выполняется в другой вкладке.');
+        await fn();
+      });
+    }else await fn();
+  }catch(e){report(e);if(exclusive)$('lcProgress').textContent=e.message;}finally{lock(false);}
 }
 $('history').onchange=()=>task(()=>load($('history').value));
 $('read').onclick=()=>task(async()=>{
@@ -112,9 +120,11 @@ $('read').onclick=()=>task(async()=>{
   }
   if(meta.saved===meta.needed&&meta.saved)meta.mode='off';
   await register(meta,list);
-});
-const draftKey='lichess-pending-1';
-let pending,controller;
+  await historyRegistry();
+  describe();
+},true);
+const draftKey='lichess-pending-1',historyKey='lichess-exclusion-1';
+let pending,controller,historySize=0;
 const field=id=>+$(id).value;
 for(let n=400;n<=2400;n+=100){
   for(const id of ['lcFirst','lcLast'])$(id).add(new Option(n+'–'+(n+99),n,false,n===(id==='lcFirst'?1000:1500)));
@@ -124,41 +134,86 @@ function describe(message=''){
   $('lcStop').hidden=!controller;
   $('lcClear').hidden=!d||!!controller;
   $('lcStart').textContent=d?'Продолжить сбор':'Собрать партии';
-  for(const id of ['lcFirst','lcLast','lcPeople','lcCount'])$(id).disabled=!!d;
+  for(const id of ['lcFirst','lcLast','lcPeople','lcCount','lcStrict'])$(id).disabled=busy||!!d;
   $('lcProgress').textContent=message;
   $('lcGroups').replaceChildren();
+  $('lcHistorySize').textContent='Участников из прежних исследований · '+historySize;
   if(!d)return;
+  $('lcStrict').checked=d.historyStrict!==false;
+  const groups=Object.keys(d.groups);
+  $('lcFirst').value=groups[0];$('lcLast').value=groups.at(-1);
+  $('lcPeople').value=d.people;$('lcCount').value=d.count;
   for(const [k,n] of Object.entries(d.groups)){
     const row=document.createElement('div');row.className='line';
     row.textContent=k+'–'+(+k+99)+' · '+n+' из '+d.people+' игроков · '+n*d.count+' партий';
     $('lcGroups').append(row);
   }
-  $('lcGroups').append('Проверено архивов · '+d.checked.length);
+  if(d.repaired)$('lcGroups').append('Исключено из старого черновика · '+d.repaired+' партий. ');
+  $('lcGroups').append('Проверено архивов · '+d.checked.length+' · заблокировано кандидатов · '+(d.rejected?.size||0));
 }
 function checkpoint(){
   return write((runs,store)=>pending?store.put(pending,draftKey):store.delete(draftKey));
 }
+async function historyRegistry(){
+  const registry={names:new Set(),ids:new Set()};
+  const tx=db.transaction(['runs','games']);
+  const runs=await request(tx.objectStore('runs').getAll());
+  for(const r of runs)for(const id of r.lichess?.ids||[])registry.ids.add(id);
+  // Scan existing game records, including imported full JSON and archives.
+  await new Promise((resolve,reject)=>{
+    const tx=db.transaction('games');
+    const req=tx.objectStore('games').openCursor();
+    req.onerror=()=>reject(req.error);tx.onabort=()=>reject(tx.error);
+    req.onsuccess=()=>{
+      const cursor=req.result;
+      if(!cursor){resolve();return;}
+      if(Array.isArray(cursor.key))addHistory(registry,cursor.value);
+      else if(cursor.key===historyKey){
+        for(const id of cursor.value.ids||[])registry.ids.add(id);
+        for(const name of cursor.value.names||[])registry.names.add(name);
+      }
+      cursor.continue();
+    };
+  });
+  historySize=registry.names.size;
+  return registry;
+}
+$('lcHistoryAdd').onclick=()=>task(async()=>{
+  const files=[...$('lcHistoryFiles').files];
+  if(!files.length)throw Error('Выбери JSON прежних исследований Lichess.');
+  const old=await request(db.transaction('games').objectStore('games').get(historyKey));
+  const registry={ids:new Set(old?.ids||[]),names:new Set(old?.names||[])};
+  for(const f of files)historyFromReport(JSON.parse(await f.text()),registry);
+  await write((runs,store)=>store.put({ids:[...registry.ids],names:[...registry.names]},historyKey));
+  $('lcHistoryFiles').value='';
+  await historyRegistry();
+  describe('Список исключений обновлён. Исходные исследования не изменены.');
+},true);
 $('lcClear').onclick=()=>task(async()=>{
   if(!confirm('Сбросить незавершённый сбор Lichess? Готовые выборки сохранятся.'))return;
-  pending=null;await checkpoint();describe();
-});
+  pending=null;$('lcStrict').checked=true;await checkpoint();describe();
+},true);
 $('lcStop').onclick=()=>controller?.abort();
 $('lcStart').onclick=()=>task(async()=>{
   try{
-    pending??=draft(field('lcFirst'),field('lcLast'),field('lcPeople'),field('lcCount'));
+    // Refresh the shared draft after acquiring the cross-tab lock.
+    pending=await request(db.transaction('games').objectStore('games').get(draftKey));
+    pending??=draft(field('lcFirst'),field('lcLast'),field('lcPeople'),field('lcCount'),Date.now(),$('lcStrict').checked);
     const d=pending;
+    const history=await historyRegistry(),excluded=history.ids;
+    const {guard,removed}=reconcile(d,excluded,history.names);
+    if(removed)d.repaired=(d.repaired||0)+removed;
     const names=$('lcNames').value.split(/[;,\s]+/).filter(Boolean);
-    enqueue(d,names.map(s=>[s,null]));
+    enqueue(d,names.map(s=>[s,null]),guard);
     await checkpoint();
-    const history=await request(db.transaction('runs').objectStore('runs').getAll());
-    const excluded=new Set(history.flatMap(r=>r.lichess?.ids||[]));
+    if(removed)describe('Из черновика исключено '+removed+' партий с повторными участниками. Добираю квоты.');
     controller=new AbortController();
     const files=[...$('lcFiles').files];
     const ids=$('lcArenas').value.trim().split(/[;,\s]+/).filter(Boolean);
     if(files.length&&ids.length)throw Error('Выбери один источник · файлы или арены.');
     if(!complete(d)){
-      if(files.length||ids.length)await collectFiles(d,files,excluded,controller.signal,checkpoint,describe,ids);
-      else await collect(d,excluded,controller.signal,checkpoint,describe);
+      if(files.length||ids.length)await collectFiles(d,files,excluded,controller.signal,checkpoint,describe,ids,guard);
+      else await collect(d,excluded,controller.signal,checkpoint,describe,guard);
     }
     controller=null;
     if(!complete(d)){
@@ -169,20 +224,21 @@ $('lcStart').onclick=()=>task(async()=>{
     const list=d.games,groups=Object.keys(d.groups),range=groups[0]+'–'+(+groups.at(-1)+99);
     const meta={created:Date.now(),id:crypto.randomUUID(),detector,
       title:'Lichess · '+range+' · '+list.length+' партий · '+new Date().toLocaleString('ru'),
-      lichess:{groups:d.groups,perPlayer:d.count,since:d.since,until:d.until,ids:list.map(g=>g.lichess.id)},
+      lichess:{groups:d.groups,perPlayer:d.count,since:d.since,until:d.until,historyStrict:d.historyStrict!==false,uniqueParticipants:true,ids:list.map(g=>g.lichess.id)},
       mode:'smart',count:list.length,duplicates:0,skipped:0,needed:0,saved:0,targets:list.length,done:0};
     for(const [i,g] of list.entries()){
       meta.needed+=plan(g).indices.length;
       if(i%10===0)await new Promise(r=>setTimeout(r,0));
     }
     await register(meta,list,true);
-    pending=null;$('lcNames').value='';$('lcFiles').value='';$('lcArenas').value='';
+    historySize=new Set([...history.names,...list.flatMap(g=>g.players.map(p=>p.name.toLowerCase()))]).size;
+    pending=null;$('lcStrict').checked=true;$('lcNames').value='';$('lcFiles').value='';$('lcArenas').value='';
     describe('Готово · '+list.length+' партий. Выборка открыта ниже.');
   }catch(e){
     controller=null;
     describe(e.name==='AbortError'?'Пауза. Сбор сохранён.':'Сбор остановлен · '+e.message);
   }
-});
+},true);
 async function register(meta,list,finish=false){
   await write((runs,store)=>{if(finish)store.delete(draftKey);runs.put(meta,meta.id);list.forEach((g,i)=>store.put(g,[meta.id,i]));});
   run=meta;games=list;$('history').prepend(new Option(run.title,run.id));$('history').value=run.id;display();
@@ -194,7 +250,7 @@ $('copy').onclick=()=>task(async()=>{
   const meta={...run,audit:undefined,id:crypto.randomUUID(),created:Date.now(),title:'V6 · '+run.title,
     saved,mode:saved?'off':'smart',detector,done:0,started:false};
   await register(meta,list);
-});
+},true);
 $('positionGo').onclick=()=>task(async()=>{
   if(!run)return;
   active=true;lock(true);
@@ -287,6 +343,8 @@ task(async()=>{
     $('lcPeople').value=pending.people;$('lcCount').value=pending.count;
     describe('Сохранён незавершённый сбор.');
   }
+  await historyRegistry();
+  describe(pending?'Сохранён незавершённый сбор.':'');
   const runs=await request(db.transaction('runs').objectStore('runs').getAll());
   for(const x of runs.sort((a,b)=>(b.created||0)-(a.created||0)))$('history').add(new Option(x.title,x.id));
   if(runs.length)await load(runs[0].id);

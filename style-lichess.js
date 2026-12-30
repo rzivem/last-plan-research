@@ -2,6 +2,7 @@ import {Chess} from './vendor/chess.js';
 
 const band=r=>Math.floor(r/100)*100;
 const user=s=>typeof s==='string'&&/^[a-z0-9_-]{2,30}$/i.test(s);
+const nickname=s=>user(s)?s.toLowerCase():null;
 const valid=id=>typeof id==='string'&&/^[a-z0-9]{8}$/i.test(id);
 function shuffle(a){
   for(let i=a.length-1;i>0;i--){
@@ -10,14 +11,14 @@ function shuffle(a){
   }
   return a;
 }
-export function draft(first,last,people,count,until=Date.now()){
+export function draft(first,last,people,count,until=Date.now(),historyStrict=true){
   if(![first,last,people,count].every(Number.isInteger)||first%100||last%100||
     first<400||last>2400||last<first||people<1||people>100||count<1||count>60)
     throw Error('Проверь сотни и размер выборки.');
   if(((last-first)/100+1)*people*count>2000)throw Error('До 2000 партий за раз. Раздели сбор по сотням.');
   const groups={};
   for(let i=first;i<=last;i+=100)groups[i]=0;
-  return {groups,people,count,until,since:until-180*86400000,queue:[],checked:[],arenas:[],games:[]};
+  return {groups,people,count,until,since:until-180*86400000,queue:[],checked:[],arenas:[],games:[],historyStrict,rejected:new Set()};
 }
 export const complete=d=>Object.values(d.groups).every(n=>n===d.people);
 function players(g){
@@ -53,37 +54,111 @@ export function convert(g,d,name){
     resultRaw:g.winner==='white'?'1-0':g.winner==='black'?'0-1':'1/2-1/2',
     lichess:{id:g.id,group,evaluations,source:g.studySource||'user'}};
 }
-export function enqueue(d,entries){
+// A participant is identified by the case-insensitive Lichess account name.
+// A target can occur repeatedly only INSIDE its own complete series.
+export function addHistory(registry,g){
+  if(!g||!Array.isArray(g.players))return false;
+  const id=valid(g.lichess?.id)?g.lichess.id:
+    (typeof g.url==='string'?g.url:'').match(/^https?:\/\/lichess\.org\/([a-z0-9]{8})(?:[/?#].*)?$/i)?.[1];
+  if(!id)return false;
+  registry.ids.add(id);
+  for(const p of g.players||[]){
+    const name=nickname(p?.name);
+    if(name)registry.names.add(name);
+  }
+  return true;
+}
+export function historyFromReport(report,registry={ids:new Set(),names:new Set()}){
+  let found=0;
+  if(!Array.isArray(report?.games))throw Error('Нужен JSON с массивом партий.');
+  for(const g of report.games)if(addHistory(registry,g))found++;
+  if(!found)throw Error('Нужен полный JSON или JSON V7 исследования Lichess с партиями.');
+  return registry;
+}
+export function guardFor(d,historical=[]){
+  d.rejected=new Set(d.rejected||[]);
+  const names=new Set(d.historyStrict===false?[]:[...historical].map(nickname).filter(Boolean));
+  for(const g of d.games)for(const p of g.players)names.add(nickname(p.name));
+  return {names,blocked(name){
+    if(!names.has(name))return false;
+    d.rejected.add(name);return true;
+  }};
+}
+function free(guard,names){
+  // Record all excluded accounts, even if both are blocked.
+  return names.map(n=>guard.blocked(n)).every(x=>!x);
+}
+function series(d,list,name,excluded,guard){
+  if(list.length!==d.count||guard.blocked(name))return false;
+  const ids=new Set(),opponents=new Set();
+  const k=list[0]?.lichess?.group;
+  if(!(d.groups[k]<d.people))return false;
+  for(const g of list){
+    const j=g.targets?.[0],target=nickname(g.players[j]?.name),op=nickname(g.players[1-j]?.name),id=g.lichess.id;
+    if(target!==name||!op||op===name||guard.blocked(op)||opponents.has(op)||ids.has(id)||excluded.has(id)||g.lichess.group!==k)return false;
+    opponents.add(op);ids.add(id);
+  }
+  d.groups[k]++;
+  guard.names.add(name);
+  for(const op of opponents)guard.names.add(op);
+  for(const g of list){excluded.add(g.lichess.id);d.games.push(g);}
+  return true;
+}
+// Old drafts and drafts resumed after importing history may have conflicts.
+// Rebuild whole series atomically without changing any completed old study.
+export function reconcile(d,excluded,historical=[]){
+  const groups=new Map(),old=d.games.length;
+  for(const g of d.games){
+    const name=nickname(g.players[g.targets[0]]?.name);
+    if(!groups.has(name))groups.set(name,[]);
+    groups.get(name).push(g);
+  }
+  d.games=[];
+  for(const k of Object.keys(d.groups))d.groups[k]=0;
+  const guard=guardFor(d,historical);
+  const retry=[];
+  for(const [name,list] of groups){
+    if(!series(d,list,name,excluded,guard))retry.push([name,list[0].players[list[0].targets[0]].rating]);
+  }
+  const retried=new Set(retry.map(x=>x[0]));
+  d.checked=d.checked.filter(n=>!retried.has(n));
+  enqueue(d,retry,guard);
+  d.queue=d.queue.filter(p=>!guard.blocked(p.name));
+  return {guard,removed:old-d.games.length};
+}
+export function enqueue(d,entries,guard=guardFor(d)){
   const seen=new Set([...d.checked,...d.queue.map(x=>x.name)]);
   for(const [s,rating] of shuffle(entries)){
-    if(!user(s)||seen.has(s.toLowerCase())||d.queue.length>=5000)continue;
-    const name=s.toLowerCase();
+    const name=nickname(s);
+    if(!name||guard.blocked(name)||seen.has(name)||d.queue.length>=5000)continue;
     seen.add(name);d.queue.push({name,rating});
   }
 }
-export function take(d,name,rows,excluded){
+export function take(d,name,rows,excluded,guard=guardFor(d)){
+  if(guard.blocked(name))return;
   const seen=new Set(),bins=new Map(),peers=[];
   for(const g of rows){
     if(!g||g.variant!=='standard'||g.speed!=='rapid'||g.rated!==true)continue;
-    for(const p of players(g))if(human(p)&&d.groups[band(p.rating)]<d.people)
+    const pair=players(g);
+    if(!pair.every(human))continue;
+    for(const p of pair)if(d.groups[band(p.rating)]<d.people)
       peers.push([p.user.name,p.rating]);
-    if(seen.has(g.id)||excluded.has(g.id))continue;
+    const names=pair.map(p=>nickname(p.user.name));
+    if(!free(guard,names)||seen.has(g.id)||excluded.has(g.id))continue;
     const game=convert(g,d,name);
     if(!game)continue;
     seen.add(g.id);
-    const k=game.lichess.group;
-    if(!bins.has(k))bins.set(k,[]);
-    bins.get(k).push(game);
+    const k=game.lichess.group,op=names[1-game.targets[0]];
+    if(!bins.has(k))bins.set(k,new Map());
+    const bin=bins.get(k);
+    if(!bin.has(op))bin.set(op,game);
   }
   d.checked.push(name);
-  enqueue(d,peers);
-  for(const [k,list] of bins){
-    if(list.length<d.count)continue;
-    const selected=list.slice(0,d.count).reverse();
-    d.groups[k]++;
-    for(const g of selected){excluded.add(g.lichess.id);d.games.push(g);}
-    break;
+  for(const bin of bins.values()){
+    const list=[...bin.values()].slice(0,d.count).reverse();
+    if(series(d,list,name,excluded,guard))break;
   }
+  enqueue(d,peers,guard);
 }
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 let next=0;
@@ -101,12 +176,13 @@ async function api(path,signal,json=false){
   if(json)return response.json();
   return (await response.text()).split(/\r?\n/).filter(s=>s.trim()).map(s=>JSON.parse(s));
 }
-export async function collect(d,excluded,signal,save,progress){
+export async function collect(d,excluded,signal,save,progress,guard=guardFor(d)){
   for(const g of d.games)excluded.add(g.lichess.id);
   let arenas,missing=0;
   for(let n=0;n<300&&!complete(d);n++){
     signal.throwIfAborted();
     const priority=p=>p.rating==null?-2:d.groups[band(p.rating)]<d.people?d.groups[band(p.rating)]:Infinity;
+    d.queue=d.queue.filter(p=>!guard.blocked(p.name));
     d.queue.sort((a,b)=>priority(a)-priority(b));
     if(!d.queue.length||!Number.isFinite(priority(d.queue[0]))){
       progress('Ищу игроков в открытых аренах…');
@@ -120,7 +196,7 @@ export async function collect(d,excluded,signal,save,progress){
       if(!arena)break;
       const rows=await api('tournament/'+arena.id+'/results?nb=3000',signal);
       d.arenas.push(arena.id);
-      enqueue(d,(rows||[]).filter(x=>!x.title&&d.groups[band(x.rating)]<d.people).map(x=>[x.username,x.rating]));
+      enqueue(d,(rows||[]).filter(x=>!x.title&&d.groups[band(x.rating)]<d.people).map(x=>[x.username,x.rating]),guard);
     }else{
       const {name}=d.queue[0];
       progress('Проверяю архив '+name);
@@ -130,7 +206,7 @@ export async function collect(d,excluded,signal,save,progress){
       if(!rows&&++missing>=3)throw Error('Lichess не отдаёт архивы (404). Повтори позже или выбери PGN.');
       if(rows)missing=0;
       d.queue.shift();
-      take(d,name,rows||[],excluded);
+      take(d,name,rows||[],excluded,guard);
     }
     await save();
   }
@@ -207,9 +283,8 @@ async function* arenaRows(ids,signal,progress){
     for(const row of rows)if(row?.analysis?.length)yield {...row,studySource:'arena/'+id};
   }
 }
-export async function collectFiles(d,files,excluded,signal,save,progress,ids=[]){
+export async function collectFiles(d,files,excluded,signal,save,progress,ids=[],guard=guardFor(d)){
   for(const g of d.games)excluded.add(g.lichess.id);
-  const picked=new Set(d.games.map(g=>g.players[g.targets[0]].name.toLowerCase()));
   const bins=new Map();
   let held=0;
   const source=ids.length?arenaRows(ids,signal,progress):fileRows(files,signal,progress);
@@ -219,29 +294,33 @@ export async function collectFiles(d,files,excluded,signal,save,progress,ids=[])
     const pair=players(row);
     if(!pair.every(human))continue;
     const names=pair.map(p=>p.user.name.toLowerCase());
+    if(!free(guard,names))continue;
     const game=convert(row,d,names[0]);
     if(!game)continue;
     const first=row.id.charCodeAt(0)%2;
     for(const j of [first,1-first]){
       const name=names[j],k=game.lichess.group,key=k+'/'+name;
-      if(picked.has(name))continue;
+      if(guard.blocked(name))continue;
       if(!bins.has(key)){
         if(bins.size>=50000)throw Error('Слишком много неполных серий. Уменьши число партий на игрока.');
         bins.set(key,new Map());
       }
       const bin=bins.get(key);
-      if(!bin.has(row.id)&&++held>80000)throw Error('Слишком много неполных серий. Уменьши число партий на игрока.');
-      bin.set(row.id,game);
-      if(bin.size<d.count)continue;
-      for(const id of bin.keys())if(excluded.has(id)){bin.delete(id);held--;}
-      if(bin.size<d.count)continue;
-      for(const g of bin.values()){
-        const side=g.players.findIndex(p=>p.name.toLowerCase()===name);
-        d.games.push({...g,targets:[side]});excluded.add(g.lichess.id);
+      // A pending series may have become invalid after another one was accepted.
+      for(const [op,g] of bin)if(guard.blocked(op)||excluded.has(g.lichess.id)){bin.delete(op);held--;}
+      const op=names[1-j];
+      if(!bin.has(op)){
+        if(++held>80000)throw Error('Слишком много неполных серий. Уменьши число партий на игрока.');
+        bin.set(op,{...game,targets:[j]});
       }
-      held-=bin.size;bins.delete(key);picked.add(name);d.checked.push(name);
-      d.queue=d.queue.filter(p=>p.name!==name);
-      d.groups[k]++;
+      if(bin.size<d.count)continue;
+      if(!series(d,[...bin.values()],name,excluded,guard))continue;
+      for(const [key,other] of bins){
+        const candidate=key.split('/')[1];
+        if(guard.names.has(candidate)){held-=other.size;bins.delete(key);}
+      }
+      d.checked.push(name);
+      d.queue=d.queue.filter(p=>!guard.blocked(p.name));
       await save();
       progress('Принято партий · '+d.games.length);
       if(complete(d))return;

@@ -23,7 +23,7 @@ export function parsePgn(text){
   if(!hist.length||hist[0].before!==initial||h.Variant&&!/^(standard|chess|normal)$/i.test(h.Variant))
     throw Error('Нужны стандартные шахматы с начальной позиции.');
   return {players:['White','Black'].map(k=>({name:h[k]||'?',rating:Number(h[k+'Elo'])||null})),
-    moves:hist.map(m=>m.lan),date:h.Date,event:h.Event,round:h.Round,url:h.GameURL||h.Link,
+    moves:hist.map(m=>m.lan),date:h.Date,event:h.Event,round:h.Round,url:h.GameURL||h.Link||(/^https?:\/\/lichess\.org\//i.test(h.Site||'')?h.Site:undefined),
     clock:h.TimeControl,resultRaw:h.Result,termination:h.Termination,
     targets:h.StudySide==='White'?[0]:h.StudySide==='Black'?[1]:[0,1]};
 }
