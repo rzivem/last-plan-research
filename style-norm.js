@@ -1,6 +1,6 @@
 import {reference83 as ref} from './style-reference83.js?v=8.3';
 import {context83} from './style-context.js?v=8.3';
-import {measure81,featureKeys} from './style-features.js?v=8.3';
+import {measure81,featureKeys} from './style-features.js?v=8.4';
 import {habits} from './style-v8.js?v=8.1';
 import {adjust,fields,identify,stability} from './style-diagnostics.js?v=8.3';
 
@@ -21,9 +21,9 @@ export function accumulator(g){
   }
   return {add,bins};
 }
-export function measure83(g){
+export function measure83(g,hooks){
   const a=accumulator(g);
-  const sides=measure81(g,t=>a.add(t.j,context83(g,t),t.values));
+  const sides=measure81(g,t=>a.add(t.j,context83(g,t),t.values),hooks);
   for(const s of sides)if(a.bins[s.j][0][0])s.norm=a.bins[s.j];
   return sides;
 }

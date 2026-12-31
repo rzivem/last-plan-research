@@ -1,7 +1,8 @@
-import {measure83,report83} from './style-norm.js?v=8.3';
+import {measure84,report84} from './style-opportunities.js?v=8.4';
+import {measure83,report83} from './style-norm.js?v=8.4';
 import {report82} from './style-diagnostics.js?v=8.3';
 import {analyze8,habits} from './style-v8.js?v=8.1';
-import {components,report81,compact81} from './style-features.js?v=8.3';
+import {components,report81,compact81} from './style-features.js?v=8.4';
 import {rapidExport} from './style-rapid.js';
 import {labels,keys,measure} from './style-position.js?v=7';
 import {analyze,permutation,calibrateProfiles} from './style-calibration.js?v=7.2';
@@ -83,21 +84,21 @@ export function showLab(run,games){
   if(current!==id){
     current=id;report=null;report8=null;
     $('v8Results').replaceChildren();$('v8File').hidden=true;
-    $('v8Go').textContent='Рассчитать V8.3';render(null);$('positionFile').hidden=true;
+    $('v8Go').textContent='Рассчитать V8.4';render(null);$('positionFile').hidden=true;
     $('positionGo').textContent='Рассчитать или открыть V7';
   }
 }
 export async function study(run,games,active,status,version='V7'){
   status(version+' · открываю выборку');
-  const fresh=version==='V8.3';
-  const id=fresh?'features83/'+current:current,db=await storage();
+  const latest=version==='V8.4',fresh=latest||version==='V8.3';
+  const id=latest?'features84/'+current:fresh?'features83/'+current:current,db=await storage();
   const saved=await request(db.transaction('records').objectStore('records').get(id));
   const results=saved?.games||[];
   if(!saved?.summary&&results.length<games.length){
     for(let i=results.length;i<games.length;i++){
       if(!active())break;
       const g=games[i];
-      results.push({players:g.players,date:g.date,clock:g.clock,sides:fresh?measure83(g):measure(g),...(g.lichess?{lichess:{id:g.lichess.id,group:g.lichess.group,source:g.lichess.source}}:{})});
+      results.push({players:g.players,date:g.date,clock:g.clock,sides:latest?measure84(g):fresh?measure83(g):measure(g),...(g.lichess?{lichess:{id:g.lichess.id,group:g.lichess.group,source:g.lichess.source}}:{})});
       status(version+' · '+results.length+' из '+games.length);
       if(results.length%50===0)await put(db,id,{games:results});
       await new Promise(resolve=>setTimeout(resolve,0));
@@ -110,6 +111,7 @@ export async function study(run,games,active,status,version='V7'){
   if(version==='V8'||fresh){
     status('V8 · разделяю фазы и проверяю повторяемость');
     report8={...(fresh?report83(report82(report81(results,games)),results):analyze8(results,games)),source:run.id,sourceDone:run.done,cohort:run.lichess};
+    if(latest)report8=report84(report8,results);
     render8(report8);
     $('v8File').hidden=false;
     const {overall,individuals}=report8.summary;
@@ -138,6 +140,32 @@ $('positionFile').onclick=()=>{
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
 };
 
+function recognition(box,result){
+  const r=result.recognition,b=result.control;
+  if(!r||!b){line(box,'small','Мало полных серий для проверки узнаваемости.');return;}
+  line(box,'p','Сравнение на одних игроках · '+r.players+' · случайное место '+fmt(r.chance));
+  for(const [title,score] of [['Исходные признаки V8.2',b.style],['Новая проверка',r.style],['Дебют',r.baseline]])
+    line(box,'small',title+' · место '+fmt(score.meanRank)+' · первых мест '+fmt(score.top1));
+}
+function showChances(body,result,person,channel){
+  const local=channel==='own',data=local?result.local:result.pv;
+  const box=section(body,local?'Возможности · проверка разменов':'Возможности · MultiPV',true);
+  const rows=person?data.players[person]:data.overall;
+  if(!rows||!Object.values(rows).some(t=>t.n)){line(box,'p','Нет подтверждённых наблюдений в этом режиме.');return;}
+  if(!person){
+    const t=result.audit;
+    line(box,'small','Позиций с выбором · '+(local?t.screened:t.engine)+' из '+t.verified+' с оценкой');
+    recognition(box,data);
+  }
+  line(box,'p','Использовано / возможностей · частота по партиям · отклонение от доли вариантов в п. п.');
+  const percent=x=>x==null?'—':(100*x).toFixed(1);
+  for(const [k,v] of Object.entries(rows)){
+    if(!v.n)continue;
+    const t=data.tests[k];
+    line(box,'p',components[k]+' · '+v.used+' / '+v.n+' · '+percent(v.rate)+'% · '+percent(v.delta));
+    line(box,'small','Партий '+v.games+' · сила действия '+fmt(v.intensity)+(person?'':' · r '+fmt(t.r)+' · q '+(t.q==null?'—':t.q.toFixed(3))+' · игроков '+t.players));
+  }
+}
 function showNorm(body,norm,name){
   if(!norm.positions){
     line(body,'small','Нет подходящих ходов для нормы Lichess 10+0.');
@@ -168,7 +196,7 @@ function showNorm(body,norm,name){
     line(d,'p',components[k]+' · r '+fmt(v.r)+' · q '+(v.q==null?'—':v.q.toFixed(3))+' · игроков '+v.players);
   }
 }
-function render8({summary,excluded,axes,detector,diagnostics,norm}){
+function render8({summary,excluded,axes,detector,diagnostics,norm,opportunities}){
   const fresh=detector!=='STYLE_V8.0';
   const keys=axes,labels=fresh?components:legacyLabels;
   $('v8File').textContent='Скачать JSON '+detector.replace('STYLE_','');
@@ -198,6 +226,7 @@ function render8({summary,excluded,axes,detector,diagnostics,norm}){
     body.replaceChildren();
     const p=person.value?players[person.value]:overall,s=scope.value,c=channel.value;
     line(body,'p',p.games+' сторон · '+p.white+' белыми · '+p.prefixes+' разных начал');
+    if(opportunities&&s==='after')showChances(body,opportunities,person.value,c);
     if(norm&&s==='after'&&c==='own')showNorm(body,norm,person.value);
     const check=!person.value&&diagnostics?.tests[s][c];
     if(check&&(hasChoice||c==='own')){

@@ -37,7 +37,7 @@ function exchange(c, target, budget, depth=0, legal=null) {
   }
   return best;
 }
-function exchangeAfter(c,m,legal=null) {
+export function exchangeAfter(c,m,legal=null) {
   const reply=exchange(c,m.to,{left:96},0,legal);
   return reply===null ? null : gain(m)-reply;
 }
