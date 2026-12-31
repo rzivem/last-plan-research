@@ -1,3 +1,5 @@
+import {report86} from './style-axes.js?v=8.6';
+import {events} from './style-events.js?v=8.6';
 import {patterns,measure85,report85} from './style-sequences.js?v=8.5';
 import {measure84,report84} from './style-opportunities.js?v=8.4';
 import {measure83,report83} from './style-norm.js?v=8.4';
@@ -85,15 +87,15 @@ export function showLab(run,games){
   if(current!==id){
     current=id;report=null;report8=null;
     $('v8Results').replaceChildren();$('v8File').hidden=true;
-    $('v8Go').textContent='Рассчитать V8.5';render(null);$('positionFile').hidden=true;
+    $('v8Go').textContent='Рассчитать V8.6';render(null);$('positionFile').hidden=true;
     $('positionGo').textContent='Рассчитать или открыть V7';
   }
 }
 export async function study(run,games,active,status,version='V7'){
   status(version+' · открываю выборку');
-  const sequence=version==='V8.5',latest=sequence||version==='V8.4',fresh=latest||version==='V8.3';
+  const axes86=version==='V8.6',sequence=axes86||version==='V8.5',latest=sequence||version==='V8.4',fresh=latest||version==='V8.3';
   const prefix={'V8.3':'features83/','V8.4':'features84/','V8.5':'features85/'}[version]||'';
-  const id=prefix+current,db=await storage();
+  const id=(sequence?'features85/':prefix)+current,db=await storage();
   const saved=await request(db.transaction('records').objectStore('records').get(id));
   const results=saved?.games||[];
   if(!saved?.summary&&results.length<games.length){
@@ -117,10 +119,26 @@ export async function study(run,games,active,status,version='V7'){
   }
   if(!active())return;
   if(version==='V8'||fresh){
+    let extra;
+    if(axes86){
+      const eventId='events86/'+current;
+      extra=(await request(db.transaction('records').objectStore('records').get(eventId)))?.events||[];
+      for(let i=extra.length;i<games.length&&active();i++){
+        extra.push(events(games[i]));
+        if(extra.length%10===0){
+          status(version+' · дополнительные признаки · '+extra.length+' из '+games.length);
+          if(extra.length%200===0)await put(db,eventId,{events:extra});
+          await new Promise(resolve=>setTimeout(resolve,0));
+        }
+      }
+      await put(db,eventId,{events:extra});
+      if(!active())return;
+    }
     status('V8 · разделяю фазы и проверяю повторяемость');
     report8={...(fresh?report83(report82(report81(results,games)),results):analyze8(results,games)),source:run.id,sourceDone:run.done,cohort:run.lichess};
     if(latest)report8=report84(report8,results);
     if(sequence)report8=report85(report8,results);
+    if(axes86)report8=report86(report8,extra);
     render8(report8);
     $('v8File').hidden=false;
     const {overall,individuals}=report8.summary;
@@ -155,6 +173,28 @@ function recognition(box,result){
   line(box,'p','Сравнение на одних игроках · '+r.players+' · случайное место '+fmt(r.chance));
   for(const [title,score] of [['Исходные признаки V8.2',b.style],['Новая проверка',r.style],['Дебют',r.baseline]])
     line(box,'small',title+' · место '+fmt(score.meanRank)+' · первых мест '+fmt(score.top1));
+}
+function showAxes(body,s,name){
+  const box=section(body,'V8.6 · проверка характеристик',true);
+  const title=k=>s.definitions[k][0];
+  if(name)line(box,'small','Разница с долей вариантов в п. п. либо частота в %. Объём данных указан по самому редкому компоненту.');
+  else line(box,'small','Повторяемость между половинами · r, поправка q и число игроков. Прочерк означает недостаток данных.');
+  for(const [key,[label,kind]] of Object.entries(s.definitions)){
+    const t=s.tests[key],v=s.players[name]?.[key],row=line(box,'div','');
+    row.className='line';line(row,'span',label+(kind==='pv'?' · MultiPV':''));
+    const unit=['local','pv'].includes(kind)?' п. п.':'%';
+    if(name)line(row,'b',v?.value==null?'—':(100*v.value).toFixed(1)+unit);
+    else line(row,'b',fmt(t.r)+' · '+(t.q==null?'—':t.q.toFixed(3))+' · '+t.players);
+    if(v)line(box,'small','Минимум партий '+v.minGames+' · наблюдений '+v.minN);
+  }
+  if(name)return;
+  const d=section(box,'Связи между характеристиками и проверка на новых началах');
+  line(d,'small','Проверено пар · '+s.checkedPairs+'. Общая корреляция и две связи между разными половинами.');
+  for(const t of s.related)line(d,'p',title(t.a)+' / '+title(t.b)+' · '+[t.full,t.ab,t.ba].map(fmt).join(' · ')+' · игроков '+t.players+(t.candidate?' · проверить объединение':''));
+  line(d,'small','Обычная вторая половина → только новые первые шесть полуходов за тот же цвет. Состав игроков одинаков внутри строки.');
+  for(const [k,v] of Object.entries(s.novelty))line(d,'p',title(k)+' · '+fmt(v.matched.r)+' → '+fmt(v.unseen.r)+' · игроков '+v.unseen.players);
+  const m=s.recognition;
+  if(m)line(box,'p','Пять позиционных характеристик · игроков '+m.players+' · среднее место '+fmt(m.style.meanRank)+' · случайно '+fmt(m.chance)+' · первых мест '+fmt(m.style.top1));
 }
 function showSequences(body,result,person){
   const box=section(body,'Последовательности после дебюта',true);
@@ -231,7 +271,7 @@ function showNorm(body,norm,name){
     line(d,'p',components[k]+' · r '+fmt(v.r)+' · q '+(v.q==null?'—':v.q.toFixed(3))+' · игроков '+v.players);
   }
 }
-function render8({summary,excluded,axes,detector,diagnostics,norm,opportunities,sequences}){
+function render8({summary,excluded,axes,detector,diagnostics,norm,opportunities,sequences,strategy}){
   const fresh=detector!=='STYLE_V8.0';
   const keys=axes,labels=fresh?components:legacyLabels;
   $('v8File').textContent='Скачать JSON '+detector.replace('STYLE_','');
@@ -261,6 +301,7 @@ function render8({summary,excluded,axes,detector,diagnostics,norm,opportunities,
     body.replaceChildren();
     const p=person.value?players[person.value]:overall,s=scope.value,c=channel.value;
     line(body,'p',p.games+' сторон · '+p.white+' белыми · '+p.prefixes+' разных начал');
+    if(strategy&&s==='after'&&c==='own')showAxes(body,strategy,person.value);
     if(sequences&&s==='after'&&c==='own')showSequences(body,sequences,person.value);
     if(opportunities&&s==='after')showChances(body,opportunities,person.value,c);
     if(norm&&s==='after'&&c==='own')showNorm(body,norm,person.value);
