@@ -118,7 +118,7 @@ function habits(o,m,b,c){
     c._board[z].type==='p'&&(z&7)===(m.to&7)&&relative(z,m.color)>1))o.fianchetto=true;
   o.moves++;
 }
-export function measure81(g){
+export function measure81(g,observe){
   const c=new Chess(),out=[0,1].map(j=>({j,decisions:0,
     opening:{moves:0,pawns:0,flank:0,castle:false,fianchetto:false},
     audit:{forced:0,recapture:0,decided:0,loss:0,unknown:0,verified:0,compared:0},
@@ -150,6 +150,7 @@ export function measure81(g){
     }
     const others=contrast?options.filter(x=>x!==m).map(x=>evaluate(x,false).values):[];
     const {values,post}=evaluate(m,true);
+    if(typeof observe==="function"&&phase>0&&reason==="verified")observe({j,i,phase,pre,legal,values});
     if(i<20)habits(t.opening,m,post,c);
     if(can){
       t.decisions++;

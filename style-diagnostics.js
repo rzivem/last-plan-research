@@ -1,6 +1,6 @@
 // Fixed tests, no fitting on the players being evaluated. A "pair" is a player,
 // never a move. One-sided permutations test positive chronological stability.
-import {featureKeys} from './style-features.js?v=8.1';
+import {featureKeys} from './style-features.js?v=8.3';
 import {habits,scopes,channels} from './style-v8.js?v=8.1';
 const finite=Number.isFinite;
 const mean=a=>a.reduce((s,x)=>s+x,0)/a.length;
@@ -56,7 +56,7 @@ export function stability(data,draws=999){
   out.p=(hits+1)/(draws+1);
   return out;
 }
-function adjust(all){
+export function adjust(all){
   const tests=all.filter(t=>finite(t.p)).sort((a,b)=>a.p-b.p);
   let limit=1;
   for(let i=tests.length-1;i>=0;i--){
@@ -84,7 +84,7 @@ export function overlaps(data,keys){
   }
   return result.sort((a,b)=>Math.abs(b.full)-Math.abs(a.full));
 }
-const fields={
+export const fields={
   own:['force','storm','mobility','invasion','breaks','tension','ground','foothold','advance','weak'],
   choice:['force','mobility','ground','weak','exposure','trade']
 };

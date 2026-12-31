@@ -1,6 +1,7 @@
-import {report82} from './style-diagnostics.js?v=8.2';
+import {measure83,report83} from './style-norm.js?v=8.3';
+import {report82} from './style-diagnostics.js?v=8.3';
 import {analyze8,habits} from './style-v8.js?v=8.1';
-import {components,measure81,report81,compact81} from './style-features.js?v=8.1';
+import {components,report81,compact81} from './style-features.js?v=8.3';
 import {rapidExport} from './style-rapid.js';
 import {labels,keys,measure} from './style-position.js?v=7';
 import {analyze,permutation,calibrateProfiles} from './style-calibration.js?v=7.2';
@@ -82,21 +83,21 @@ export function showLab(run,games){
   if(current!==id){
     current=id;report=null;report8=null;
     $('v8Results').replaceChildren();$('v8File').hidden=true;
-    $('v8Go').textContent='Рассчитать V8.2';render(null);$('positionFile').hidden=true;
+    $('v8Go').textContent='Рассчитать V8.3';render(null);$('positionFile').hidden=true;
     $('positionGo').textContent='Рассчитать или открыть V7';
   }
 }
 export async function study(run,games,active,status,version='V7'){
   status(version+' · открываю выборку');
-  const fresh=version==='V8.2';
-  const id=fresh?'features81/'+current:current,db=await storage();
+  const fresh=version==='V8.3';
+  const id=fresh?'features83/'+current:current,db=await storage();
   const saved=await request(db.transaction('records').objectStore('records').get(id));
   const results=saved?.games||[];
   if(!saved?.summary&&results.length<games.length){
     for(let i=results.length;i<games.length;i++){
       if(!active())break;
       const g=games[i];
-      results.push({players:g.players,date:g.date,clock:g.clock,sides:fresh?measure81(g):measure(g),...(g.lichess?{lichess:{id:g.lichess.id,group:g.lichess.group,source:g.lichess.source}}:{})});
+      results.push({players:g.players,date:g.date,clock:g.clock,sides:fresh?measure83(g):measure(g),...(g.lichess?{lichess:{id:g.lichess.id,group:g.lichess.group,source:g.lichess.source}}:{})});
       status(version+' · '+results.length+' из '+games.length);
       if(results.length%50===0)await put(db,id,{games:results});
       await new Promise(resolve=>setTimeout(resolve,0));
@@ -108,7 +109,7 @@ export async function study(run,games,active,status,version='V7'){
   if(!active())return;
   if(version==='V8'||fresh){
     status('V8 · разделяю фазы и проверяю повторяемость');
-    report8={...(fresh?report82(report81(results,games)):analyze8(results,games)),source:run.id,sourceDone:run.done,cohort:run.lichess};
+    report8={...(fresh?report83(report82(report81(results,games)),results):analyze8(results,games)),source:run.id,sourceDone:run.done,cohort:run.lichess};
     render8(report8);
     $('v8File').hidden=false;
     const {overall,individuals}=report8.summary;
@@ -137,7 +138,37 @@ $('positionFile').onclick=()=>{
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
 };
 
-function render8({summary,excluded,axes,detector,diagnostics}){
+function showNorm(body,norm,name){
+  if(!norm.positions){
+    line(body,'small','Нет подходящих ходов для нормы Lichess 10+0.');
+    return;
+  }
+  const box=section(body,'Отклонения от нормы Lichess 10+0',true);
+  const target=name?norm.players[name]:null;
+  if(name&&!target){line(box,'small','Нет подходящего профиля.');return;}
+  if(target){
+    line(box,'small','Наблюдение · ожидание · разница. В скобках партии / решения.');
+    for(const [k,v] of Object.entries(target.features)){
+      if(!v.games)continue;
+      line(box,'p',components[k]+' · '+[v.observed,v.expected,v.delta].map(x=>x==null?'—':x.toFixed(3)).join(' · ')+' ('+v.games+' / '+v.observations+')');
+    }
+    return;
+  }
+  line(box,'small','Решений после дебюта · '+norm.positions+' · игроков в эталоне · '+norm.referencePlayers);
+  if(norm.adjusted&&norm.raw){
+    line(box,'p','На одинаковых ходах до и после поправки · '+norm.adjusted.players+' игроков');
+    for(const [key,title] of [['style','Стиль'],['combined','Стиль и дебют']]){
+      const a=norm.raw[key],b=norm.adjusted[key];
+      line(box,'p',title+' · место '+fmt(a.meanRank)+' → '+fmt(b.meanRank)+' · первых мест '+fmt(a.top1)+' → '+fmt(b.top1));
+    }
+    line(box,'small','Случайное место · '+fmt(norm.adjusted.chance)+' · по дебюту · '+fmt(norm.adjusted.baseline.meanRank));
+  }else line(box,'small','Недостаточно полных серий для сравнения узнаваемости.');
+  const d=section(box,'Повторяемость после поправки');
+  for(const [k,v] of Object.entries(norm.tests)){
+    line(d,'p',components[k]+' · r '+fmt(v.r)+' · q '+(v.q==null?'—':v.q.toFixed(3))+' · игроков '+v.players);
+  }
+}
+function render8({summary,excluded,axes,detector,diagnostics,norm}){
   const fresh=detector!=='STYLE_V8.0';
   const keys=axes,labels=fresh?components:legacyLabels;
   $('v8File').textContent='Скачать JSON '+detector.replace('STYLE_','');
@@ -167,6 +198,7 @@ function render8({summary,excluded,axes,detector,diagnostics}){
     body.replaceChildren();
     const p=person.value?players[person.value]:overall,s=scope.value,c=channel.value;
     line(body,'p',p.games+' сторон · '+p.white+' белыми · '+p.prefixes+' разных начал');
+    if(norm&&s==='after'&&c==='own')showNorm(body,norm,person.value);
     const check=!person.value&&diagnostics?.tests[s][c];
     if(check&&(hasChoice||c==='own')){
       const m=check.recognition;
