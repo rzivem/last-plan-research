@@ -1,3 +1,5 @@
+import {report87} from './style-profile.js?v=8.7';
+import {behavior,habitLabels,openingLabels} from './style-behavior.js?v=8.7';
 import {report86} from './style-axes.js?v=8.6';
 import {events} from './style-events.js?v=8.6';
 import {patterns,measure85,report85} from './style-sequences.js?v=8.5';
@@ -87,13 +89,13 @@ export function showLab(run,games){
   if(current!==id){
     current=id;report=null;report8=null;
     $('v8Results').replaceChildren();$('v8File').hidden=true;
-    $('v8Go').textContent='Рассчитать V8.6';render(null);$('positionFile').hidden=true;
+    $('v8Go').textContent='Рассчитать V8.7';render(null);$('positionFile').hidden=true;
     $('positionGo').textContent='Рассчитать или открыть V7';
   }
 }
 export async function study(run,games,active,status,version='V7'){
   status(version+' · открываю выборку');
-  const axes86=version==='V8.6',sequence=axes86||version==='V8.5',latest=sequence||version==='V8.4',fresh=latest||version==='V8.3';
+  const profile=version==='V8.7',axes86=profile||version==='V8.6',sequence=axes86||version==='V8.5',latest=sequence||version==='V8.4',fresh=latest||version==='V8.3';
   const prefix={'V8.3':'features83/','V8.4':'features84/','V8.5':'features85/'}[version]||'';
   const id=(sequence?'features85/':prefix)+current,db=await storage();
   const saved=await request(db.transaction('records').objectStore('records').get(id));
@@ -121,10 +123,10 @@ export async function study(run,games,active,status,version='V7'){
   if(version==='V8'||fresh){
     let extra;
     if(axes86){
-      const eventId='events86/'+current;
+      const eventId=(profile?'behavior87/':'events86/')+current;
       extra=(await request(db.transaction('records').objectStore('records').get(eventId)))?.events||[];
       for(let i=extra.length;i<games.length&&active();i++){
-        extra.push(events(games[i]));
+        extra.push(profile?behavior(games[i]):events(games[i]));
         if(extra.length%10===0){
           status(version+' · дополнительные признаки · '+extra.length+' из '+games.length);
           if(extra.length%200===0)await put(db,eventId,{events:extra});
@@ -139,6 +141,7 @@ export async function study(run,games,active,status,version='V7'){
     if(latest)report8=report84(report8,results);
     if(sequence)report8=report85(report8,results);
     if(axes86)report8=report86(report8,extra);
+    if(profile)report8=report87(report8,extra);
     render8(report8);
     $('v8File').hidden=false;
     const {overall,individuals}=report8.summary;
@@ -173,6 +176,38 @@ function recognition(box,result){
   line(box,'p','Сравнение на одних игроках · '+r.players+' · случайное место '+fmt(r.chance));
   for(const [title,score] of [['Исходные признаки V8.2',b.style],['Новая проверка',r.style],['Дебют',r.baseline]])
     line(box,'small',title+' · место '+fmt(score.meanRank)+' · первых мест '+fmt(score.top1));
+}
+function showBehavior(body,data,name){
+  const box=section(body,'V8.7 · поведенческий профиль',true);
+  const player=data.players[name];
+  if(!name){
+    const m=data.recognition;
+    if(m){
+      line(box,'p','Одни и те же '+m.players+' игроков · случайное место '+fmt(m.chance)+' · ожидается первых мест '+m.expectedTop1);
+      line(box,'small','Среднее место (меньше лучше) · первых мест');
+      for(const [k,label] of [['baseline','Контроль · четыре привычки'],['strategy','Стратегия V8.6'],['behavior','Привычки после дебюта'],['post','Стратегия и привычки'],['repertoire','Дебютный профиль'],['full','Три слоя поровну']]){
+        const row=line(box,'div','');row.className='line';
+        line(row,'span',label);line(row,'b',fmt(m[k].meanRank)+' · '+fmt(m[k].top1));
+      }
+    }else line(box,'p','Для сопоставления трёх слоёв недостаточно полных профилей или различий между ними.');
+  }
+  for(const [title,labels] of [['Привычки после дебюта',habitLabels],['Дебют и развитие',openingLabels]]){
+    const d=section(box,title,!!name);
+    line(d,'small',name?'Частота по партиям · партий / наблюдений':'Повторяемость r · поправка q · игроков');
+    for(const [k,label] of Object.entries(labels)){
+      const row=line(d,'div','');row.className='line';line(row,'span',label);
+      const t=data.tests[k],v=player?.metrics[k];
+      line(row,'b',v?(v.rate==null?'—':(100*v.rate).toFixed(1)+'%')+' · '+v.games+' / '+v.n:
+        fmt(t.r)+' · '+(t.q==null?'—':t.q.toFixed(3))+' · '+t.players);
+    }
+  }
+  if(player)player.repertoire.forEach(({line:starts,shape},j)=>{
+    const d=section(box,(j?'Чёрными':'Белыми')+' · '+starts.games+' партий');
+    for(const [label,set] of [['Первые три собственных хода',starts],['Свои пешки c–f перед десятым ходом',shape]]){
+      line(d,'p',label+' · разных '+set.unique);
+      for(const [pattern,n] of set.top)line(d,'small',(pattern==='-'?'Нет центральных пешек':pattern)+' × '+n);
+    }
+  });
 }
 function showAxes(body,s,name){
   const box=section(body,'V8.6 · проверка характеристик',true);
@@ -271,7 +306,7 @@ function showNorm(body,norm,name){
     line(d,'p',components[k]+' · r '+fmt(v.r)+' · q '+(v.q==null?'—':v.q.toFixed(3))+' · игроков '+v.players);
   }
 }
-function render8({summary,excluded,axes,detector,diagnostics,norm,opportunities,sequences,strategy}){
+function render8({summary,excluded,axes,detector,diagnostics,norm,opportunities,sequences,strategy,profile87}){
   const fresh=detector!=='STYLE_V8.0';
   const keys=axes,labels=fresh?components:legacyLabels;
   $('v8File').textContent='Скачать JSON '+detector.replace('STYLE_','');
@@ -301,6 +336,7 @@ function render8({summary,excluded,axes,detector,diagnostics,norm,opportunities,
     body.replaceChildren();
     const p=person.value?players[person.value]:overall,s=scope.value,c=channel.value;
     line(body,'p',p.games+' сторон · '+p.white+' белыми · '+p.prefixes+' разных начал');
+    if(profile87&&s==='after'&&c==='own')showBehavior(body,profile87,person.value);
     if(strategy&&s==='after'&&c==='own')showAxes(body,strategy,person.value);
     if(sequences&&s==='after'&&c==='own')showSequences(body,sequences,person.value);
     if(opportunities&&s==='after')showChances(body,opportunities,person.value,c);
