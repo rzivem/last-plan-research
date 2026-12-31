@@ -1,6 +1,6 @@
 // STYLE_V8.0: independent channels over the immutable V7 phase observations.
 // No fitted reference, pilot gain or imputation. Each game gets one vote.
-import {keys} from './style-position.js?v=7';
+import {keys as legacyKeys} from './style-position.js?v=7';
 export const phases=['opening','middle','ending'];
 export const habits=['flank','pawns','castle','fianchetto'];
 export const channels=['own','choice'];
@@ -26,7 +26,7 @@ function observation(s,channel,k,indices){
   }
   return n?[sum/n,n]:null;
 }
-function rowOf(s,g,i){
+function rowOf(s,g,i,keys){
   const prefix=g.moves?.length>=6?g.moves.slice(0,6).join(' '):null;
   const row={i,date:stamp(g.date),j:s.j,prefix,decisions:s.decisions,clock:g.clock,values:[]};
   for(const h of habits)row.values.push(s.opening.moves===10&&s.opening[h]!=null?[+s.opening[h],1]:null);
@@ -39,7 +39,7 @@ function frequency(a){
   for(const v of a)if(v!=null)counts.set(v,(counts.get(v)||0)+1);
   return Object.fromEntries(counts);
 }
-function profile(rows){
+function profile(rows,keys){
   const dated=rows.every(r=>finite(r.date));
   if(dated)rows.sort((a,b)=>a.date-b.date||a.i-b.i);
   const mid=Math.floor(rows.length/2);
@@ -79,7 +79,7 @@ function repeat(stats){
   if(xx>1e-14&&yy>1e-14)result.r=Math.max(-1,Math.min(1,xy/Math.sqrt(xx*yy)));
   return result;
 }
-export function analyze8(measured,games){
+export function analyze8(measured,games,keys=legacyKeys){
   if(measured.length!==games.length)throw Error('Неполная выборка V8.');
   const groups=new Map(),excluded=[],kept=[],all=[];
   for(const [i,m] of measured.entries()){
@@ -87,11 +87,11 @@ export function analyze8(measured,games){
     for(const s of m.sides){
       if(conflict(g,s.j)){excluded.push({index:i,j:s.j,reason:'TWIC 1650 · Zhou, Tony / Verdiyan, Bagrat'});continue;}
       const name=g.players[s.j].name.trim(),id=name.toLowerCase();
-      const r=rowOf(s,g,i);
+      const r=rowOf(s,g,i,keys);
       all.push(r);
       // V7 state/reply are not inputs to V8. Preserve all counts and precision
       // for the two actual channels without retaining the whole legacy report.
-      sides.push({j:s.j,opening:s.opening,decisions:s.decisions,
+      sides.push({j:s.j,opening:s.opening,decisions:s.decisions,...(s.audit?{audit:s.audit}:{}),
         phases:s.phases.map(phase=>phase.map(({own,choice})=>({own,choice})))});
       if(!id||id==='?')continue;
       if(!groups.has(id))groups.set(id,{name,rows:[]});
@@ -100,14 +100,14 @@ export function analyze8(measured,games){
     if(sides.length)kept.push({...m,sides,sourceIndex:i,event:g.event,round:g.round,
       prefix:g.moves?.slice(0,6),url:g.url});
   }
-  const players=Object.fromEntries([...groups.values()].filter(g=>g.rows.length>=5).map(g=>[g.name,profile(g.rows)]));
+  const players=Object.fromEntries([...groups.values()].filter(g=>g.rows.length>=5).map(g=>[g.name,profile(g.rows,keys)]));
   const profiles=Object.values(players);
   const reliability={habits:Object.fromEntries(habits.map(h=>[h,repeat(profiles.map(p=>p.habits[h]))]))};
   for(const scope of Object.keys(scopes)){
     reliability[scope]={};
     for(const ch of channels)reliability[scope][ch]=Object.fromEntries(keys.map(k=>[k,repeat(profiles.map(p=>p[scope][ch][k]))]));
   }
-  const overall=profile(all);
+  const overall=profile(all,keys);
   // Chronological halves of mixed players are not a repeatability measure.
   for(const stats of [overall.habits,...Object.keys(scopes).flatMap(s=>channels.map(c=>overall[s][c]))])
     for(const v of Object.values(stats)){delete v.halves;delete v.halfGames;}

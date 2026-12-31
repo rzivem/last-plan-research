@@ -16,7 +16,7 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 #lanes b{color:#bde49e}#lanes small{display:block;margin-top:8px;font-size:12px}
 </style></head>
 <body><main><a href="./">‹ Все исследования</a>
-<h1>Исследование стиля · V8.0</h1>
+<h1>Исследование стиля · V8.1</h1>
 <section>
 <h2>Lichess · разобранные партии</h2>
 <p>Рейтинговый рапид 10+0 за 180 дней. Оба игрока в одной сотне Lichess на момент игры. Без титулов, ботов и предварительных рейтингов.</p>
@@ -68,15 +68,17 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <p id="info"></p>
 <button id="copy" hidden>Создать копию для V6</button>
 <div id="positionLab" hidden>
-<h2>V8.0 · компоненты стиля</h2>
-<p>Дебют, изменения позиции и выбор между вариантами. Использует готовые измерения V7 или рассчитывает их по ходам без запуска Stockfish.</p>
-<button class="primary" id="v8Go">Рассчитать V8</button>
+<h2>V8.1 · компоненты стиля</h2>
+<p>Отдельные признаки по фазам и сравнение с альтернативами. Для первого расчёта нужны ходы. Stockfish не запускается.</p>
+<button class="primary" id="v8Go">Рассчитать V8.1</button>
+<button id="v80Go">Открыть контроль V8.0</button>
 <p role="status" id="positionStatus"></p>
 <button id="positionPause" hidden>Пауза</button>
 <button id="v8File" hidden>Скачать JSON V8</button>
 <div id="v8Results"></div>
-<details><summary>Как читать V8.0</summary>
+<details><summary>Как читать V8.1</summary>
 <p>Дебют — первые 10 ходов каждой стороны. После дебюта эндшпиль начинается при суммарной стоимости фигур без пешек и королей до 26 включительно. Начала считаются по первым шести полуходам.</p>
+<p>В V8.1 ход сравнивается со средним других показанных вариантов в пределах 5 п. п. от лучшего. Без оценки ход учитывается только в позиционном профиле. Контроль V8.0 использует прежние измерения V7.</p>
 <p>В профиле показаны средние изменения одного признака, без шкалы 0–10. Сравнивай только одну строку в одном режиме. Внутри партии учитываем число наблюдений, затем каждая партия получает один голос. Для среднего нужны пять партий с данными.</p>
 <p>Повторяемость — корреляция между двумя половинами серий по датам. Нужно четыре игрока с сериями от десяти партий и хотя бы три партии с данными в каждой половине. Прочерк означает, что оценка недоступна.</p>
 </details>
@@ -113,4 +115,4 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <p>Проверка использует готовые варианты Stockfish. При остановке её можно запустить заново. Подробные результаты доступны в JSON.</p></details>
 <div id="stats"></div>
 </section>
-</main><script type="module" src="./style-ui.js?v=8.0"></script></body></html>
+</main><script type="module" src="./style-ui.js?v=8.1"></script></body></html>
