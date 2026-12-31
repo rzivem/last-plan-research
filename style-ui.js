@@ -1,4 +1,4 @@
-import {installPilot} from './style-pilot-ui.js?v=1';
+import {installPilot} from './style-pilot-ui.js?v=8.9';
 import {rapidExport,rapidRange,rapidEstimate} from './style-rapid.js';
 import {collectFiles,collect,complete,draft,enqueue,reconcile,addHistory,historyFromReport} from './style-lichess.js?v=3';
 import {showLab,study} from './style-lab.js?v=8.8';

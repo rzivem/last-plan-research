@@ -17,7 +17,7 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 #lanes b{color:#bde49e}#lanes small{display:block;margin-top:8px;font-size:12px}
 </style></head>
 <body><main><a href="./">‹ Все исследования</a>
-<h1>Исследование стиля · V8.8</h1>
+<h1>Исследование стиля · V8.9</h1>
 <section>
 <h2>Lichess · разобранные партии</h2>
 <p>Рейтинговый рапид 10+0 за 180 дней. Оба игрока в одной сотне Lichess на момент игры. Без титулов, ботов и предварительных рейтингов.</p>
@@ -72,6 +72,27 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <button class="primary" id="pilotStart" disabled>Запустить №6</button>
 <button id="pilotPause" hidden>Остановить</button>
 <button id="pilotExport" disabled>Скачать JSON №6</button>
+<h3>V8.9 · выбор между близкими ходами</h3>
+<p>Для готового JSON №6 нажми «Подготовить №6 без движка» выше, затем рассчитай V8.9. Повторный запуск Stockfish не нужен.</p>
+<label>Необязательно · полные JSON или ZIP №3.1–5 для исключения ответных взятий<input type="file" id="choicesSources" multiple accept=".json,.zip"></label>
+<button class="primary" id="choicesGo" disabled>Рассчитать V8.9</button>
+<div id="choicesResult" hidden>
+<label>Часть исследования<select id="choicesGroup">
+<option value="random">Случайные позиции</option>
+<option value="risk">Тема · риск</option>
+<option value="material">Тема · материал</option>
+<option value="exchange">Тема · размен</option>
+</select></label>
+<p id="choicesStats"></p>
+<small>Для каждого признака показаны позиции с разными легальными ходами, затем с разными близкими вариантами MultiPV, затем с подходящим сыгранным ходом. Допуск 5 п.п., глубина от 12.</small>
+<div id="choicesList" style="white-space:pre-line;font-size:14px"></div>
+<details><summary>Наблюдения по игрокам · случайная часть</summary>
+<select id="choicesPlayer" aria-label="Игрок"></select>
+<p id="choicesProfile" style="white-space:pre-line"></p>
+</details>
+<p>SEE оценивает размен на одном поле. Отсутствие хода в пятёрке оставляем без оценки. Персональная шкала пока закрыта.</p>
+<button id="choicesSave">Скачать диагностику V8.9</button>
+</div>
 </section>
 <section>
 <h2>Новая выборка</h2>
@@ -159,4 +180,4 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <p>Проверка использует готовые варианты Stockfish. При остановке её можно запустить заново. Подробные результаты доступны в JSON.</p></details>
 <div id="stats"></div>
 </section>
-</main><script type="module" src="./style-ui.js?v=8.8.1"></script></body></html>
+</main><script type="module" src="./style-ui.js?v=8.9"></script></body></html>

@@ -1,3 +1,4 @@
+import {analyze89,labels89} from './style-choices89.js?v=8.9';
 import {pilotId,readPilot,pilotPlan,executePilot,exportPilot,progress6} from './style-pilot.js?v=1';
 import {documents} from './research-zip.js';
 import {createPool} from './research-pool.js?v=5';
@@ -10,12 +11,60 @@ export function installPilot($,task,current){
   let db,job,busy=true,active=false,running=false,token=null;
   const status=s=>$('pilotStatus').textContent=s;
   const menu=$('pilotHistory');
+  let report89=null;
+  function reset89(){
+    report89=null;
+    $('choicesResult').hidden=true;
+  }
+  function show89(){
+    const sample=$('choicesGroup').value,g=report89.groups[sample];
+    $('choicesStats').textContent=(report89.settings.recaptures==='excluded'?'Ответные взятия исключены. ':'Ответные взятия не проверены. ')+g.total+' позиций · общий выбор '+(g.status.choice||0)+
+      ' · ход вне MultiPV среди нерешённых '+(g.status.outside||0)+' · глубина ниже 12 у '+g.low;
+    $('choicesList').textContent=Object.entries(g.features).map(([k,f])=>{
+      const test=report89.tests[k];
+      return labels89[k]+'\n'+[f.legal,f.comparable,f.observed].join(' → ')+
+        ' · выбрано '+f.chosen+' из '+f.observed+'\nПри допуске 3 п.п. осталось '+f.strict+
+        (sample==='random'?' · в обеих половинах у '+test.both+' игроков':'');
+    }).join('\n\n');
+  }
+  function profile89(){
+    const p=report89.profiles[+$('choicesPlayer').value];
+    $('choicesProfile').textContent='Число решений в ранней и поздней половинах\n'+
+      Object.entries(p.random).map(([k,[a,b]])=>labels89[k]+' · '+a.length+' / '+b.length).join('\n');
+  }
+  $('choicesSources').onchange=()=>{reset89();lock(busy);};
+  $('choicesPlayer').onchange=profile89;
+  $('choicesGroup').onchange=show89;
+  $('choicesGo').onclick=()=>safely(async()=>{
+    active=true;lock(true);
+    const sources=[],budget={count:0,bytes:0};
+    for(const file of $('choicesSources').files)for await(const [name,text] of documents(file,budget)){
+      const data=JSON.parse(text.replace(/^\uFEFF/,''));
+      if(data.schema!=='last-plan.style.v1')throw Error('Нужны полные JSON · '+name);
+      sources.push(data.games);
+    }
+    const result=await analyze89(job,(n,total,stage='Проверка')=>status(stage+' · '+n+' / '+total),()=>active,sources);
+    if(!result)return status('V8.9 остановлена.');
+    report89=result;
+    $('choicesPlayer').replaceChildren(...result.profiles.map((p,i)=>new Option(p.name,String(i))));
+    $('choicesGroup').value='random';
+    show89();profile89();$('choicesResult').hidden=false;
+    status('Готово · V8.9. Сохрани исходный JSON №6 отдельно.');
+  });
+  $('choicesSave').onclick=()=>{
+    if(!report89||busy)return;
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([JSON.stringify(report89)],{type:'application/json'}));
+    a.download='last-plan-choices89-'+Date.now()+'.json';
+    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  };
   function lock(flag){
     busy=flag;
-    for(const id of ['pilotFiles','pilotPlan','pilotSpeed'])$(id).disabled=flag||!db;
+    for(const id of ['choicesSources','pilotFiles','pilotPlan','pilotSpeed'])$(id).disabled=flag||!db;
     menu.disabled=flag||!db||!menu.options.length;
     $('pilotExport').disabled=flag||!job;
     const finished=job&&job.tasks.every(t=>t.result&&!t.result.pending);
+    $('choicesGo').disabled=flag||!finished;$('choicesSave').disabled=flag||!report89;
     $('pilotStart').disabled=flag||!job||finished;
     $('pilotStart').textContent=finished?'Расчёт завершён':job?.tasks.some(t=>t.result)?'Продолжить №6':'Запустить №6';
     $('pilotPause').hidden=!active;
@@ -41,7 +90,7 @@ export function installPilot($,task,current){
       read(tx.objectStore('results').getAll(IDBKeyRange.bound([id,0],[id,Number.MAX_SAFE_INTEGER])))]);
     if(!plan)throw Error('План №6 не найден.');
     for(const {i,result} of results)plan.tasks[i].result=result;
-    job=plan;menu.value=id;display();
+    reset89();job=plan;menu.value=id;display();
     status(progress6(job).done===job.tasks.length?'Готово. Скачай JSON №6.':results.length?'Сохранено. Можно продолжить.':'План готов. Проверь число игроков и позиций.');
   }
   async function init(){
@@ -103,7 +152,7 @@ export function installPilot($,task,current){
     const id=title+'/'+crypto.randomUUID();
     const next={...plan,id,sources:names};
     await write('plans',id,next);
-    menu.add(new Option(title,id),0);menu.value=id;job=next;display();
+    menu.add(new Option(title,id),0);menu.value=id;reset89();job=next;display();
     const left=plan.tasks.length-progress6(plan).done;
     if(!left)return status('Готово. Все позиции рассчитаны.');
     status('Готово к запуску · до '+Math.ceil(left*plan.limits.t/60000)+' мин при ×1 по лимитам первого прохода. Повторные проверки займут дополнительное время.');
