@@ -1,6 +1,6 @@
 import {rapidExport,rapidRange,rapidEstimate} from './style-rapid.js';
 import {collectFiles,collect,complete,draft,enqueue,reconcile,addHistory,historyFromReport} from './style-lichess.js?v=3';
-import {showLab,study} from './style-lab.js?v=7.4';
+import {showLab,study} from './style-lab.js?v=8.0';
 import {schema,readStudies,plan,processGame,summarize,levels,legacyLevels,detector,detect} from './style-study.js?v=6.3';
 import {reference as v5Reference} from './style-v5.js?v=5';
 import {reference} from './style-v6.js?v=6';
@@ -31,10 +31,10 @@ function save(i){
 }
 function lock(flag){
   busy=flag;
-  for(const id of ['lcFirst','lcLast','lcPeople','lcCount','lcStrict','lcHistoryFiles','lcHistoryAdd','lcArenas','lcFiles','lcStart','lcClear','lcNames','positionGo','positionFile','read','copy','audit','history','go','files','names','mode','speed','full','summary'])$(id).disabled=flag;
+  for(const id of ['lcPreset','lcFirst','lcLast','lcPeople','lcCount','lcStrict','lcHistoryFiles','lcHistoryAdd','lcArenas','lcFiles','lcStart','lcClear','lcNames','v8Go','v8File','positionGo','positionFile','read','copy','audit','history','go','files','names','mode','speed','full','summary'])$(id).disabled=flag;
   $('pause').hidden=!active;
   if(!flag){
-    for(const id of ['lcFirst','lcLast','lcPeople','lcCount','lcStrict'])$(id).disabled=!!pending;
+    for(const id of ['lcPreset','lcFirst','lcLast','lcPeople','lcCount','lcStrict'])$(id).disabled=!!pending;
     $('go').disabled=!run||legacy()||run.done===games.length;
     $('copy').disabled=!run;
     $('audit').disabled=!run||legacy()||run.done!==games.length;
@@ -137,12 +137,19 @@ function previewRapid(){
 }
 for(const id of ['lcFirst','lcLast'])$(id).addEventListener('change',previewRapid);
 previewRapid();
+$('lcPreset').onclick=()=>{
+  if(pending||busy)return;
+  $('lcFirst').value='1100';$('lcLast').value='1400';
+  $('lcPeople').value='10';$('lcCount').value='40';$('lcStrict').checked=true;
+  previewRapid();
+  describe('1 600 партий · 10 игроков на сотню. Проверь историю исключений перед сбором.');
+};
 function describe(message=''){
   const d=pending;
   $('lcStop').hidden=!controller;
   $('lcClear').hidden=!d||!!controller;
   $('lcStart').textContent=d?'Продолжить сбор':'Собрать партии';
-  for(const id of ['lcFirst','lcLast','lcPeople','lcCount','lcStrict'])$(id).disabled=busy||!!d;
+  for(const id of ['lcPreset','lcFirst','lcLast','lcPeople','lcCount','lcStrict'])$(id).disabled=busy||!!d;
   $('lcProgress').textContent=message;
   $('lcGroups').replaceChildren();
   $('lcHistorySize').textContent='Участников из прежних исследований · '+historySize;
@@ -259,15 +266,15 @@ $('copy').onclick=()=>task(async()=>{
     saved,mode:saved?'off':'smart',detector,done:0,started:false};
   await register(meta,list);
 },true);
-$('positionGo').onclick=()=>task(async()=>{
+for(const [id,version] of [['positionGo','V7'],['v8Go','V8']])$(id).onclick=()=>task(async()=>{
   if(!run)return;
   active=true;lock(true);
   const progress=s=>{$('positionStatus').textContent=s;status(s);};
   $('positionPause').hidden=false;
-  try{await study(run,games,()=>active,progress);}
+  try{await study(run,games,()=>active,progress,version);}
   finally{
     $('positionPause').hidden=true;
-    if(!active)progress('V7 · пауза. Для продолжения снова нажми кнопку V7.');
+    if(!active)progress(version+' · пауза. Для продолжения снова нажми кнопку '+version+'.');
     active=false;
   }
 });

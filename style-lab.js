@@ -1,3 +1,4 @@
+import {analyze8,habits} from './style-v8.js?v=8.0';
 import {rapidExport} from './style-rapid.js';
 import {labels,keys,measure} from './style-position.js?v=7';
 import {analyze,permutation,calibrateProfiles} from './style-calibration.js?v=7.2';
@@ -69,19 +70,21 @@ function put(db,id,value){
     tx.objectStore('records').put(value,id);
   });
 }
-let current,report;
+let current,report,report8;
 export function showLab(run,games){
   // A paused engine pass may add lines without advancing the game counter.
   const partial=run&&games[run.done]?.roots?.map(r=>r?.stage??'-').join(',')||'';
   const id=run&&[run.id,run.done,run.started||false,partial,reference7.id].join('/');
   $('positionLab').hidden=!id;
   if(current!==id){
-    current=id;report=null;render(null);$('positionFile').hidden=true;
+    current=id;report=null;report8=null;
+    $('v8Results').replaceChildren();$('v8File').hidden=true;
+    $('v8Go').textContent='Рассчитать V8';render(null);$('positionFile').hidden=true;
     $('positionGo').textContent='Рассчитать или открыть V7';
   }
 }
-export async function study(run,games,active,status){
-  status('V7 · открываю выборку');
+export async function study(run,games,active,status,version='V7'){
+  status(version+' · открываю выборку');
   const id=current,db=await storage();
   const saved=await request(db.transaction('records').objectStore('records').get(id));
   const results=saved?.games||[];
@@ -90,14 +93,25 @@ export async function study(run,games,active,status){
       if(!active())break;
       const g=games[i];
       results.push({players:g.players,date:g.date,clock:g.clock,sides:measure(g),...(g.lichess?{lichess:{id:g.lichess.id,group:g.lichess.group,source:g.lichess.source}}:{})});
-      status('V7 · '+results.length+' из '+games.length);
+      status(version+' · '+results.length+' из '+games.length);
       if(results.length%50===0)await put(db,id,{games:results});
       await new Promise(resolve=>setTimeout(resolve,0));
     }
     await put(db,id,{games:results});
     if(!active())return;
-    status('V7 · проверка повторяемости');
+
   }
+  if(!active())return;
+  if(version==='V8'){
+    status('V8 · разделяю фазы и проверяю повторяемость');
+    report8={...analyze8(results,games),source:run.id,sourceDone:run.done,cohort:run.lichess};
+    render8(report8);
+    $('v8File').hidden=false;
+    const {overall,individuals}=report8.summary;
+    status('V8 · '+report8.games.length+' партий · '+individuals+' игроков · '+overall.decisions+' решений');
+    return;
+  }
+  status('V7 · проверка повторяемости');
   const summary=saved?.summary||analyze(results,reference7);
   if(!summary.permutation)summary.permutation=await permutation(results,reference7,active);
   if(!active()||!summary.permutation)return;
@@ -116,5 +130,48 @@ $('positionFile').onclick=()=>{
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([JSON.stringify({...report,...rapidExport(report.games)})],{type:'application/json'}));
   a.download='last-plan-position-v7-'+Date.now()+'.json';
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+};
+
+function render8({summary,excluded}){
+  const root=$('v8Results');root.replaceChildren();
+  const {overall,players,reliability}=summary;
+  if(excluded.length)line(root,'p','Исключено сторон из-за ошибки идентификации · '+excluded.length+' (Чжоу указан как Карлсен).');
+  const hasChoice=['opening','after'].some(s=>keys.some(k=>overall[s].choice[k].games));
+  if(!hasChoice)line(root,'p','Нет сравнений MultiPV. Риск, упрощение и материализм остаются без оценки.');
+  const names=Object.keys(players).sort((a,b)=>a.localeCompare(b));
+  const select=(title,options)=>{
+    const label=line(root,'label',title),node=line(label,'select','');
+    for(const [k,v] of options)node.add(new Option(v,k));
+    return node;
+  };
+  const person=select('Профиль',[['','Вся выборка'],...names.map(n=>[n,n])]);
+  const scope=select('Фаза',[['after','После дебюта'],['middle','Миттельшпиль'],['ending','Эндшпиль'],['opening','Дебют']]);
+  const channel=select('Измерение',[['own','Изменения позиции'],['choice','Выбор по MultiPV']]);
+  const body=line(root,'div','');
+  const habitsRu=['Фланговые пешечные ходы','Пешечные ходы без взятия','Рокировка','Фианкетто'];
+  function draw(){
+    body.replaceChildren();
+    const p=person.value?players[person.value]:overall,s=scope.value,c=channel.value;
+    line(body,'p',p.games+' сторон · '+p.white+' белыми · '+p.prefixes+' разных начал');
+    const show=(box,label,v,r,percent=false)=>{
+      const row=line(box,'div','');row.className='line';line(row,'span',label);
+      const value=x=>x==null?'—':percent?Math.round(x*100)+'%':x.toFixed(3);
+      line(row,'b',value(v.mean)+' · '+v.games+' / '+v.observations);
+      if(v.games&&person.value)line(box,'small','Половины '+v.halves.map(value).join(' → ')+' · начал '+v.prefixes);
+      else if(v.games&&names.length>=4)line(box,'small','Повторяемость '+fmt(r.r)+' · пар '+r.pairs);
+    };
+    line(body,'small','Среднее · партии / наблюдения');
+    for(const k of keys)show(body,labels[k],p[s][c][k],reliability[s][c][k]);
+    const d=section(body,'Дебютные привычки · первые 10 ходов',true);
+    habits.forEach((h,i)=>show(d,habitsRu[i],p.habits[h],reliability.habits[h],i>=2));
+  }
+  person.onchange=scope.onchange=channel.onchange=draw;draw();
+}
+$('v8File').onclick=()=>{
+  if(!report8)return;
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify({...report8,...rapidExport(report8.games)})],{type:'application/json'}));
+  a.download='last-plan-position-v8-'+Date.now()+'.json';
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
 };

@@ -16,10 +16,11 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 #lanes b{color:#bde49e}#lanes small{display:block;margin-top:8px;font-size:12px}
 </style></head>
 <body><main><a href="./">‹ Все исследования</a>
-<h1>Исследование стиля · V6 и V7</h1>
+<h1>Исследование стиля · V8.0</h1>
 <section>
 <h2>Lichess · разобранные партии</h2>
 <p>Рейтинговый рапид 10+0 за 180 дней. Оба игрока в одной сотне Lichess на момент игры. Без титулов, ботов и предварительных рейтингов.</p>
+<button id="lcPreset" disabled>1100–1499 · 40 игроков × 40 партий</button>
 <div class="grid">
 <label>Первая сотня<select id="lcFirst"></select></label>
 <label>Последняя сотня<select id="lcLast"></select></label>
@@ -30,7 +31,7 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <label style="display:flex;align-items:center;gap:8px"><input id="lcStrict" type="checkbox" checked style="width:auto;margin:0"> Исключать всех участников прошлых исследований</label>
 <small id="lcHistorySize"></small>
 <details><summary>Учесть файлы прежних исследований</summary>
-<label>Полный JSON или JSON V7 Lichess<input type="file" id="lcHistoryFiles" accept=".json,application/json" multiple></label>
+<label>Полный JSON или JSON V7 / V8 Lichess<input type="file" id="lcHistoryFiles" accept=".json,application/json" multiple></label>
 <button id="lcHistoryAdd">Добавить в список исключений</button>
 <p>История этого браузера учитывается автоматически. Добавь файлы с других устройств или из удалённой истории. Отключай исключение прошлых участников только для намеренного повторного исследования. Старые игры всё равно исключаются.</p>
 </details>
@@ -49,7 +50,7 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <button id="lcStop" hidden>Пауза сбора</button>
 <p id="lcProgress" role="status"></p><small id="lcGroups"></small>
 <button id="lcClear" hidden>Сбросить черновик</button>
-<p>Оценки Lichess сохраняются в полном JSON. V7 работает сразу по ходам. Риск, упрощение и материализм требуют MultiPV. Для них отдельно запусти V6 и повтори V7.</p>
+<p>Оценки Lichess сохраняются в полном JSON. Для V8 достаточно ходов. Сравнение вариантов доступно только с MultiPV. Для калибровки сохрани полный JSON и отчёт V8.</p>
 </section>
 <section>
 <h2>Новая выборка</h2>
@@ -59,7 +60,7 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <textarea id="names" rows="2" placeholder="Carlsen, Magnus; Giri, Anish"></textarea></label>
 <small>Пустое поле — стороны по меткам StudySide, без меток — оба игрока. Используй имена из PGN без изменения порядка слов.</small>
 <button id="read">Подготовить выборку</button>
-<small>После подготовки выбери V7 для быстрого исследования или V6 для расчёта недостающих вариантов PGN.</small>
+<small>Для повторного импорта нужны партии с ходами из полного JSON или PGN.</small>
 </section>
 <section>
 <h2>Исследования</h2>
@@ -67,11 +68,22 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <p id="info"></p>
 <button id="copy" hidden>Создать копию для V6</button>
 <div id="positionLab" hidden>
-<h2>V7 · пробная калибровка</h2>
-<p>Использует ходы и готовые оценки. Stockfish не запускается. Работает и с архивами.</p>
-<button class="primary" id="positionGo">Рассчитать или открыть V7</button>
+<h2>V8.0 · компоненты стиля</h2>
+<p>Дебют, изменения позиции и выбор между вариантами. Использует готовые измерения V7 или рассчитывает их по ходам без запуска Stockfish.</p>
+<button class="primary" id="v8Go">Рассчитать V8</button>
 <p role="status" id="positionStatus"></p>
-<button id="positionPause" hidden>Пауза V7</button>
+<button id="positionPause" hidden>Пауза</button>
+<button id="v8File" hidden>Скачать JSON V8</button>
+<div id="v8Results"></div>
+<details><summary>Как читать V8.0</summary>
+<p>Дебют — первые 10 ходов каждой стороны. После дебюта эндшпиль начинается при суммарной стоимости фигур без пешек и королей до 26 включительно. Начала считаются по первым шести полуходам.</p>
+<p>В профиле показаны средние изменения одного признака, без шкалы 0–10. Сравнивай только одну строку в одном режиме. Внутри партии учитываем число наблюдений, затем каждая партия получает один голос. Для среднего нужны пять партий с данными.</p>
+<p>Повторяемость — корреляция между двумя половинами серий по датам. Нужно четыре игрока с сериями от десяти партий и хотя бы три партии с данными в каждой половине. Прочерк означает, что оценка недоступна.</p>
+</details>
+<h2>V7 · контрольная версия</h2>
+<p>Использует ходы и готовые оценки. Stockfish не запускается. Работает и с архивами.</p>
+<button id="positionGo">Рассчитать или открыть V7</button>
+
 <button id="positionFile" hidden>Скачать JSON V7</button>
 <details><summary>Как читать V7</summary>
 <p>Центр 5 задан по рапиду 600–1299. Крайние значения предварительные. Для балла нужно пять партий с наблюдениями. Без MultiPV три оси останутся пустыми. Для остальных доступна оценка по ходам, которая может измениться при добавлении MultiPV.</p>
@@ -101,4 +113,4 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <p>Проверка использует готовые варианты Stockfish. При остановке её можно запустить заново. Подробные результаты доступны в JSON.</p></details>
 <div id="stats"></div>
 </section>
-</main><script type="module" src="./style-ui.js?v=7.4"></script></body></html>
+</main><script type="module" src="./style-ui.js?v=8.0"></script></body></html>
