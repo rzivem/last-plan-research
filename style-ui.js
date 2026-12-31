@@ -1,3 +1,4 @@
+import {installPilot} from './style-pilot-ui.js?v=1';
 import {rapidExport,rapidRange,rapidEstimate} from './style-rapid.js';
 import {collectFiles,collect,complete,draft,enqueue,reconcile,addHistory,historyFromReport} from './style-lichess.js?v=3';
 import {showLab,study} from './style-lab.js?v=8.8';
@@ -30,6 +31,7 @@ function save(i){
   });
 }
 function lock(flag){
+  pilot.lock(flag);
   busy=flag;
   for(const id of ['lcPreset','lcFirst','lcLast','lcPeople','lcCount','lcStrict','lcHistoryFiles','lcHistoryAdd','lcArenas','lcFiles','lcStart','lcClear','lcNames','v8Go','v87Go','v86Go','v85Go','v84Go','v83Go','v80Go','v8File','positionGo','positionFile','read','copy','audit','history','go','files','names','mode','speed','full','summary'])$(id).disabled=flag;
   $('pause').hidden=!active;
@@ -347,7 +349,9 @@ function download(full){
   link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000);
 }
 $('summary').onclick=()=>download(false);$('full').onclick=()=>download(true);
+const pilot=installPilot($,task,()=>({games,title:run?.title}));
 task(async()=>{
+  await pilot.init();
   const r=indexedDB.open('last-plan-style',1);
   r.onupgradeneeded=()=>{r.result.createObjectStore('runs');r.result.createObjectStore('games');};
   db=await request(r);
