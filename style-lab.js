@@ -1,3 +1,4 @@
+import {report82} from './style-diagnostics.js?v=8.2';
 import {analyze8,habits} from './style-v8.js?v=8.1';
 import {components,measure81,report81,compact81} from './style-features.js?v=8.1';
 import {rapidExport} from './style-rapid.js';
@@ -81,13 +82,13 @@ export function showLab(run,games){
   if(current!==id){
     current=id;report=null;report8=null;
     $('v8Results').replaceChildren();$('v8File').hidden=true;
-    $('v8Go').textContent='Рассчитать V8.1';render(null);$('positionFile').hidden=true;
+    $('v8Go').textContent='Рассчитать V8.2';render(null);$('positionFile').hidden=true;
     $('positionGo').textContent='Рассчитать или открыть V7';
   }
 }
 export async function study(run,games,active,status,version='V7'){
   status(version+' · открываю выборку');
-  const fresh=version==='V8.1';
+  const fresh=version==='V8.2';
   const id=fresh?'features81/'+current:current,db=await storage();
   const saved=await request(db.transaction('records').objectStore('records').get(id));
   const results=saved?.games||[];
@@ -107,7 +108,7 @@ export async function study(run,games,active,status,version='V7'){
   if(!active())return;
   if(version==='V8'||fresh){
     status('V8 · разделяю фазы и проверяю повторяемость');
-    report8={...(fresh?report81(results,games):analyze8(results,games)),source:run.id,sourceDone:run.done,cohort:run.lichess};
+    report8={...(fresh?report82(report81(results,games)):analyze8(results,games)),source:run.id,sourceDone:run.done,cohort:run.lichess};
     render8(report8);
     $('v8File').hidden=false;
     const {overall,individuals}=report8.summary;
@@ -136,7 +137,7 @@ $('positionFile').onclick=()=>{
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
 };
 
-function render8({summary,excluded,axes,detector}){
+function render8({summary,excluded,axes,detector,diagnostics}){
   const fresh=detector!=='STYLE_V8.0';
   const keys=axes,labels=fresh?components:legacyLabels;
   $('v8File').textContent='Скачать JSON '+detector.replace('STYLE_','');
@@ -166,18 +167,42 @@ function render8({summary,excluded,axes,detector}){
     body.replaceChildren();
     const p=person.value?players[person.value]:overall,s=scope.value,c=channel.value;
     line(body,'p',p.games+' сторон · '+p.white+' белыми · '+p.prefixes+' разных начал');
-    const show=(box,label,v,r,percent=false)=>{
+    const check=!person.value&&diagnostics?.tests[s][c];
+    if(check&&(hasChoice||c==='own')){
+      const m=check.recognition;
+      if(m){
+        const box=section(body,'Узнаваемость · '+m.players+' игроков',true);
+        line(box,'small','Среднее место среди игроков своей группы. Меньше лучше. Случайно · '+fmt(m.chance));
+        for(const [title,score] of [['Дебютные привычки',m.baseline],['Стиль',m.style],['С учётом дублирования',m.balanced],['Стиль и дебют',m.combined]])
+          line(box,'p',title+' · '+fmt(score.meanRank)+' · первых мест '+fmt(score.top1));
+        for(const g of m.clusters.filter(g=>g.length>1))line(box,'small','Один общий вес · '+g.map(k=>labels[k]).join(' и '));
+        const effects=section(box,'Вклад в узнаваемость');
+        line(effects,'small','На сколько мест в среднем ухудшится результат без признака. Минус означает улучшение.');
+        for(const k of m.keys)line(effects,'p',labels[k]+' · '+fmt(m.contribution[k]));
+      }else line(body,'small','Для узнаваемости мало полных профилей или различий между ними.');
+      if(check.checkedPairs){
+        const box=section(body,'Проверено пар признаков · '+check.checkedPairs);
+        line(box,'small','Связь по обеим половинам и две перекрёстные связи. Показаны пять самых сильных пар и все кандидаты на объединение.');
+        for(const t of check.overlaps)line(box,'p',labels[t.a]+' / '+labels[t.b]+' · '+[t.full,t.ab,t.ba].map(fmt).join(' · ')+' · игроков '+t.players+(t.candidate?' · кандидат':''));
+      }
+    }
+    const show=(box,label,v,r,percent=false,test)=>{
       const row=line(box,'div','');row.className='line';line(row,'span',label);
       const value=x=>x==null?'—':percent?Math.round(x*100)+'%':x.toFixed(3);
       line(row,'b',value(v.mean)+' · '+v.games+' / '+v.observations);
       if(v.games&&person.value)line(box,'small','Половины '+v.halves.map(value).join(' → ')+' · начал '+v.prefixes);
+      else if(test){
+        const span=test.leaveOneOut;
+        line(box,'small','Внутри групп · r '+fmt(test.r)+' · игроков '+test.players+
+          (test.q==null?'':' · q '+test.q.toFixed(3))+(span?' · без одного '+span.map(fmt).join(' … '):''));
+      }
       else if(v.games&&names.length>=4)line(box,'small','Повторяемость '+fmt(r.r)+' · пар '+r.pairs);
     };
     line(body,'small','Среднее · партии / наблюдения');
     if(!hasChoice&&c==='choice')line(body,'p','Нет вариантов для сравнения.');
     else for(const k of keys){
       if(fresh&&!overall[s][c][k].games)continue;
-      show(body,labels[k],p[s][c][k],reliability[s][c][k]);
+      show(body,labels[k],p[s][c][k],reliability[s][c][k],false,check?.tests?.[k]);
     }
     const d=section(body,'Дебютные привычки · первые 10 ходов',true);
     habits.forEach((h,i)=>show(d,habitsRu[i],p.habits[h],reliability.habits[h],i>=2));

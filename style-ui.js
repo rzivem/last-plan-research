@@ -1,6 +1,6 @@
 import {rapidExport,rapidRange,rapidEstimate} from './style-rapid.js';
 import {collectFiles,collect,complete,draft,enqueue,reconcile,addHistory,historyFromReport} from './style-lichess.js?v=3';
-import {showLab,study} from './style-lab.js?v=8.1';
+import {showLab,study} from './style-lab.js?v=8.2';
 import {schema,readStudies,plan,processGame,summarize,levels,legacyLevels,detector,detect} from './style-study.js?v=6.3';
 import {reference as v5Reference} from './style-v5.js?v=5';
 import {reference} from './style-v6.js?v=6';
@@ -266,7 +266,7 @@ $('copy').onclick=()=>task(async()=>{
     saved,mode:saved?'off':'smart',detector,done:0,started:false};
   await register(meta,list);
 },true);
-for(const [id,version] of [['positionGo','V7'],['v80Go','V8'],['v8Go','V8.1']])$(id).onclick=()=>task(async()=>{
+for(const [id,version] of [['positionGo','V7'],['v80Go','V8'],['v8Go','V8.2']])$(id).onclick=()=>task(async()=>{
   if(!run)return;
   active=true;lock(true);
   const progress=s=>{$('positionStatus').textContent=s;status(s);};
