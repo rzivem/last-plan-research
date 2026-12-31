@@ -1,3 +1,4 @@
+import {report88} from './style-reliability.js?v=8.8';
 import {report87} from './style-profile.js?v=8.7';
 import {behavior,habitLabels,openingLabels} from './style-behavior.js?v=8.7';
 import {report86} from './style-axes.js?v=8.6';
@@ -89,13 +90,13 @@ export function showLab(run,games){
   if(current!==id){
     current=id;report=null;report8=null;
     $('v8Results').replaceChildren();$('v8File').hidden=true;
-    $('v8Go').textContent='Рассчитать V8.7';render(null);$('positionFile').hidden=true;
+    $('v8Go').textContent='Рассчитать V8.8';render(null);$('positionFile').hidden=true;
     $('positionGo').textContent='Рассчитать или открыть V7';
   }
 }
 export async function study(run,games,active,status,version='V7'){
   status(version+' · открываю выборку');
-  const profile=version==='V8.7',axes86=profile||version==='V8.6',sequence=axes86||version==='V8.5',latest=sequence||version==='V8.4',fresh=latest||version==='V8.3';
+  const reliable=version==='V8.8',profile=reliable||version==='V8.7',axes86=profile||version==='V8.6',sequence=axes86||version==='V8.5',latest=sequence||version==='V8.4',fresh=latest||version==='V8.3';
   const prefix={'V8.3':'features83/','V8.4':'features84/','V8.5':'features85/'}[version]||'';
   const id=(sequence?'features85/':prefix)+current,db=await storage();
   const saved=await request(db.transaction('records').objectStore('records').get(id));
@@ -142,6 +143,7 @@ export async function study(run,games,active,status,version='V7'){
     if(sequence)report8=report85(report8,results);
     if(axes86)report8=report86(report8,extra);
     if(profile)report8=report87(report8,extra);
+    if(reliable)report8=report88(report8);
     render8(report8);
     $('v8File').hidden=false;
     const {overall,individuals}=report8.summary;
@@ -176,6 +178,38 @@ function recognition(box,result){
   line(box,'p','Сравнение на одних игроках · '+r.players+' · случайное место '+fmt(r.chance));
   for(const [title,score] of [['Исходные признаки V8.2',b.style],['Новая проверка',r.style],['Дебют',r.baseline]])
     line(box,'small',title+' · место '+fmt(score.meanRank)+' · первых мест '+fmt(score.top1));
+}
+function showReliability(body,r,name){
+  const box=section(body,'V8.8 · надёжность позиционных признаков',true);
+  const player=r.players[name];
+  if(name&&!player||!Object.keys(r.players).length){
+    line(box,'small','Модель рассчитана для серий Lichess 10+0 с датами и рейтингом 1100–2199.');
+    return;
+  }
+  if(!name){
+    if(r.before&&r.after&&r.weighted){
+      line(box,'p','Одинаковые группы · '+r.before.players+' игроков · случайное место '+fmt(r.before.chance));
+      line(box,'small','Среднее место (меньше лучше) · первых мест');
+      for(const [title,v] of [['Возможности V8.4',r.before.style],['С поправкой на условия',r.after.style],['С учётом надёжности',r.weighted],['Дебют · контроль',r.before.baseline]]){
+        const row=line(box,'div','');row.className='line';line(row,'span',title);
+        line(row,'b',fmt(v.meanRank)+' · '+fmt(v.top1));
+      }
+    }else line(box,'small','Для узнаваемости мало полных профилей или различий между ними.');
+  }
+  const d=section(box,name?'Отклонения игрока':'Повторяемость после поправки',!!name);
+  line(d,'small',name?'Оценка с учётом надёжности ± одна стандартная ошибка в п. п. · вес данных':
+    'Доля различий между игроками в обучении (ICC) · r и q на текущей выборке');
+  for(const [k,t] of Object.entries(r.tests)){
+    const row=line(d,'div','');row.className='line';line(row,'span',components[k]);
+    if(name){
+      const v=player[k];
+      line(row,'b',v.effect==null?'—':fmt(100*v.effect)+' ± '+fmt(100*v.se)+' · '+Math.round(v.weight*100)+'%');
+      line(d,'small','Партий '+v.games+' · возможностей '+v.n+' · начал с учётом цвета '+v.openings);
+    }else{
+      line(row,'b',fmt(r.models[k].icc*100)+'% · '+fmt(t.r)+' · '+(t.q==null?'—':t.q.toFixed(3)));
+      line(d,'small','Игроков '+t.players);
+    }
+  }
 }
 function showBehavior(body,data,name){
   const box=section(body,'V8.7 · поведенческий профиль',true);
@@ -306,7 +340,7 @@ function showNorm(body,norm,name){
     line(d,'p',components[k]+' · r '+fmt(v.r)+' · q '+(v.q==null?'—':v.q.toFixed(3))+' · игроков '+v.players);
   }
 }
-function render8({summary,excluded,axes,detector,diagnostics,norm,opportunities,sequences,strategy,profile87}){
+function render8({summary,excluded,axes,detector,diagnostics,norm,opportunities,sequences,strategy,profile87,reliability88}){
   const fresh=detector!=='STYLE_V8.0';
   const keys=axes,labels=fresh?components:legacyLabels;
   $('v8File').textContent='Скачать JSON '+detector.replace('STYLE_','');
@@ -336,6 +370,7 @@ function render8({summary,excluded,axes,detector,diagnostics,norm,opportunities,
     body.replaceChildren();
     const p=person.value?players[person.value]:overall,s=scope.value,c=channel.value;
     line(body,'p',p.games+' сторон · '+p.white+' белыми · '+p.prefixes+' разных начал');
+    if(reliability88&&s==='after'&&c==='own')showReliability(body,reliability88,person.value);
     if(profile87&&s==='after'&&c==='own')showBehavior(body,profile87,person.value);
     if(strategy&&s==='after'&&c==='own')showAxes(body,strategy,person.value);
     if(sequences&&s==='after'&&c==='own')showSequences(body,sequences,person.value);
@@ -388,6 +423,7 @@ $('v8File').onclick=()=>{
   if(!report8)return;
   const a=document.createElement('a');
   const data=report8.detector==='STYLE_V8.0'?report8:compact81(report8);
+  if(data.reliability88)data.reliability88=JSON.parse(JSON.stringify(data.reliability88,(_,v)=>typeof v==='number'?+v.toFixed(9):v));
   a.href=URL.createObjectURL(new Blob([JSON.stringify({...data,...rapidExport(data.games)})],{type:'application/json'}));
   a.download='last-plan-position-'+data.detector.slice(6).toLowerCase()+'-'+Date.now()+'.json';
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
