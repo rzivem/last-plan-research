@@ -60,4 +60,6 @@ test('V9.0 shares the V8.5 cache, resumes and keeps profile layers separate',asy
   assert.ok(view().some(x=>x.textContent==='Скачать профиль бота'));
   await study(run,games,()=>true,()=>{},"V9.2");
   assert.ok(view().some(x=>x.textContent?.includes("нейтральные события")));
+  await study(run,games,()=>true,()=>{},"V9.3");
+  assert.ok(view().some(x=>x.textContent?.includes("риск и продолжения")));
 });

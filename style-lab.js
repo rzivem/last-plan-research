@@ -1,4 +1,4 @@
-import {expanded,drawLayer} from './style-expanded.js?v=9.2';
+import {expanded,drawLayer} from './style-expanded.js?v=9.3';
 import {report91,preview9,apply9,botLabels} from './style-bot9.js?v=9.1';
 import {report9,axes9,riskLabels} from './style-v9.js?v=9';
 import {report88} from './style-reliability.js?v=8.8';
@@ -100,7 +100,7 @@ export function showLab(run,games){
 export async function study(run,games,active,status,version='V7'){
   $('v8File').hidden=true;report8=null;$('v8Results').replaceChildren();
   status(version+' · открываю выборку');
-  const extended=version==='V9.2',bots91=extended||version==='V9.1',ninth=bots91||version==='V9.0',reliable=ninth||version==='V8.8',profile=reliable||version==='V8.7',axes86=profile||version==='V8.6',sequence=axes86||version==='V8.5',latest=sequence||version==='V8.4',fresh=latest||version==='V8.3';
+  const extended=version==='V9.3'||version==='V9.2',bots91=extended||version==='V9.1',ninth=bots91||version==='V9.0',reliable=ninth||version==='V8.8',profile=reliable||version==='V8.7',axes86=profile||version==='V8.6',sequence=axes86||version==='V8.5',latest=sequence||version==='V8.4',fresh=latest||version==='V8.3';
   const prefix={'V8.3':'features83/','V8.4':'features84/','V8.5':'features85/'}[version]||'';
   const id=(sequence?'features85/':prefix)+current,db=await storage();
   const saved=await request(db.transaction('records').objectStore('records').get(id));
@@ -152,7 +152,7 @@ export async function study(run,games,active,status,version='V7'){
     if(ninth){
       const file=$('v9Pilot').files?.[0];
       const pilot=file?JSON.parse((await file.text()).replace(/^\uFEFF/,'')):null;
-      const next=await (extended?expanded:report9)(report8,games,pilot,active,status);
+      const next=await (extended?expanded:report9)(report8,games,pilot,active,status,version,version==='V9.3'&&$('v93Probe').checked);
       if(!next)return;
       report8=bots91&&!extended?report91(next):next;
       if(bots91)examples=preview9(next,games,pilot);
@@ -409,7 +409,7 @@ function botView(body,profile,examples){
   }
   power.oninput=select.onchange=update;update();
 }
-function render8({neutral92,bots,style9,summary,excluded,axes,detector,diagnostics,norm,opportunities,sequences,strategy,profile87,reliability88},examples){
+function render8({risk93,neutral92,bots,style9,summary,excluded,axes,detector,diagnostics,norm,opportunities,sequences,strategy,profile87,reliability88},examples){
   const fresh=detector!=='STYLE_V8.0';
   const keys=axes,labels=fresh?components:legacyLabels;
   $('v8File').textContent='Скачать JSON '+detector.replace('STYLE_','');
@@ -439,6 +439,7 @@ function render8({neutral92,bots,style9,summary,excluded,axes,detector,diagnosti
     body.replaceChildren();
     const p=person.value?players[person.value]:overall,s=scope.value,c=channel.value;
     line(body,'p',p.games+' сторон · '+p.white+' белыми · '+p.prefixes+' разных начал');
+    if(risk93&&s==='after'&&c==='own')drawLayer(body,risk93,person.value,'V9.3 · риск и продолжения',line,section);
     if(neutral92&&s==='after'&&c==='own')drawLayer(body,neutral92,person.value,'V9.2 · нейтральные события',line,section);
     if(bots&&s==='after'&&c==='own'){
       if(person.value)botView(body,bots[person.value],examples);
