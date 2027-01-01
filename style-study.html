@@ -17,7 +17,7 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 #lanes b{color:#bde49e}#lanes small{display:block;margin-top:8px;font-size:12px}
 </style></head>
 <body><main><a href="./">‹ Все исследования</a>
-<h1>Исследование стиля · V9.1</h1>
+<h1>Исследование стиля · V9.2</h1>
 <section>
 <h2>Lichess · разобранные партии</h2>
 <p>Рейтинговый рапид 10+0 за 180 дней. Оба игрока в одной сотне Lichess на момент игры. Без титулов, ботов и предварительных рейтингов.</p>
@@ -117,11 +117,13 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <p id="info"></p>
 <button id="copy" hidden>Создать копию для V6</button>
 <div id="positionLab" hidden>
-<h2>V9.1 · стиль игрока и профиль бота</h2>
+<h2>V9.2 · стиль и шахматные мотивы</h2>
 <p>Выбери выборку из истории. При наличии MultiPV в партиях альтернативы учитываются автоматически. Оценки предварительные.</p>
 <label>Дополнительно · готовый JSON №6 для этой выборки<input type="file" id="v9Pilot" accept=".json"></label>
 <small>Только случайные позиции с проверкой ходов. Для обычного расчёта оставь поле пустым.</small>
-<button class="primary" id="v91Go">Рассчитать V9.1</button>
+<button class="primary" id="v92Go">Рассчитать V9.2</button>
+<small>Сравнение мотивов включается при наличии MultiPV. Шкала и профиль бота V9.1 сохранены для контроля.</small>
+<button id="v91Go">Рассчитать V9.1</button>
 <small>Выбери игрока в результатах, чтобы скачать профиль предпочтений бота или сравнить ходы.</small>
 <button id="v9Go">Рассчитать V9.0</button>
 <h3>V8.8 · надёжность профиля</h3>
@@ -194,4 +196,4 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <p>Проверка использует готовые варианты Stockfish. При остановке её можно запустить заново. Подробные результаты доступны в JSON.</p></details>
 <div id="stats"></div>
 </section>
-</main><script type="module" src="./style-ui.js?v=9.1"></script></body></html>
+</main><script type="module" src="./style-ui.js?v=9.2"></script></body></html>

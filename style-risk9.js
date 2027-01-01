@@ -65,7 +65,7 @@ export function panel9(c,legal,prev,root,played){
   }
   return moves.length>=2&&moves.some(m=>uci9(m)===played)?moves:[];
 }
-export async function collect9(base,games,pilot,active=()=>true,status=()=>{}){
+export async function collect9(base,games,pilot,active=()=>true,status=()=>{},observe=null){
   const tasks=new Map(),rows=new Map(),audit={matched:0,panels:0,low:0,skipped:0};
   if(pilot){
     const plan=await readPilot(pilot,()=>{},active);
@@ -73,7 +73,7 @@ export async function collect9(base,games,pilot,active=()=>true,status=()=>{}){
     for(const t of plan.tasks)if(t.sample==='random'&&t.result&&!t.result.pending)tasks.set(t.game,t);
   }
   for(const [idx,g] of base.games.entries()){
-    if(idx%12===0){
+    if(idx%(observe?2:12)===0){
       status('V9 · выбор и контригра · '+idx+' / '+base.games.length);
       await new Promise(resolve=>setTimeout(resolve,0));
       if(!active())return null;
@@ -106,7 +106,8 @@ export async function collect9(base,games,pilot,active=()=>true,status=()=>{}){
           const moves=panel9(c,legal,prev,root,u);
           if(moves.length){
             audit.panels++;
-            const signals=contrasts9(candidates9(c,legal,moves),u);
+            const options=candidates9(c,legal,moves),signals=contrasts9(options,u);
+            if(observe)observe({c,i,options,u,bin,root,fromPilot});
             for(const [k,v] of Object.entries(signals))(bin.metrics[k]??=[]).push(v);
           }else audit.skipped++;
         }

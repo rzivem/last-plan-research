@@ -58,4 +58,6 @@ test('V9.0 shares the V8.5 cache, resumes and keeps profile layers separate',asy
   await study(run,games,()=>true,()=>{},'V9.1');
   const select=view().find(x=>x.onchange);select.value='Ada';select.onchange();
   assert.ok(view().some(x=>x.textContent==='Скачать профиль бота'));
+  await study(run,games,()=>true,()=>{},"V9.2");
+  assert.ok(view().some(x=>x.textContent?.includes("нейтральные события")));
 });
