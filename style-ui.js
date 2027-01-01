@@ -1,6 +1,7 @@
-import {installPilot} from './style-pilot-ui.js?v=8.10';
+import {recover} from './research-recovery.js?v=1';
+import {installPilot} from './style-pilot-ui.js?v=8.11';
 import {rapidExport,rapidRange,rapidEstimate} from './style-rapid.js';
-import {collectFiles,collect,complete,draft,enqueue,reconcile,addHistory,historyFromReport} from './style-lichess.js?v=3';
+import {collectFiles,collect,complete,draft,enqueue,reconcile,addHistory,historyFromReport} from './style-lichess.js?v=4';
 import {showLab,study} from './style-lab.js?v=9.3';
 import {schema,readStudies,plan,processGame,summarize,levels,legacyLevels,detector,detect} from './style-study.js?v=6.3';
 import {reference as v5Reference} from './style-v5.js?v=5';
@@ -9,7 +10,17 @@ import {cohort,validate} from './style-validation.js?v=6';
 import {createPool} from './research-pool.js?v=5';
 import {stopEngine} from './research-engine.js?v=6';
 const $=id=>document.getElementById(id);
-let db,run,games=[],busy=false,active=false;
+let db,run,games=[],busy=false,active=false,recovery;
+async function analyzeWithRecovery(work,show=status){
+  recovery=new AbortController();
+  const {signal}=recovery;
+  try{
+    await recover(async()=>{
+      try{await work();}
+      catch(e){stopEngine();throw e;}
+    },{signal,show,progress:()=>run.done+':'+(games[run.done]?.roots?.reduce((n,r)=>n+(r?.stage||0),0)||0)});
+  }finally{recovery=null;}
+}
 const version=()=>run?.detector||'STYLE_V4';
 const legacy=()=>run?.detector!==detector;
 const status=s=>$('status').textContent=s;
@@ -229,8 +240,12 @@ $('lcStart').onclick=()=>task(async()=>{
     const ids=$('lcArenas').value.trim().split(/[;,\s]+/).filter(Boolean);
     if(files.length&&ids.length)throw Error('Выбери один источник · файлы или арены.');
     if(!complete(d)){
-      if(files.length||ids.length)await collectFiles(d,files,excluded,controller.signal,checkpoint,describe,ids,guard);
-      else await collect(d,excluded,controller.signal,checkpoint,describe,guard);
+      describe('Собираю партии…');
+      await recover(async()=>{
+        if(files.length||ids.length)await collectFiles(d,files,excluded,controller.signal,checkpoint,describe,ids,guard);
+        else await collect(d,excluded,controller.signal,checkpoint,describe,guard);
+      },{signal:controller.signal,show:describe,progress:()=>d.games.length});
+      if(controller.signal.aborted){await checkpoint();controller=null;describe('Пауза. Сбор сохранён.');return;}
     }
     controller=null;
     if(!complete(d)){
@@ -273,23 +288,28 @@ for(const [id,version] of [['positionGo','V7'],['v80Go','V8'],['v83Go','V8.3'],[
   active=true;lock(true);
   const progress=s=>{$('positionStatus').textContent=s;status(s);};
   $('positionPause').hidden=false;
-  try{await study(run,games,()=>active,progress,version);}
+  try{await analyzeWithRecovery(()=>study(run,games,()=>active,progress,version),progress);}
   finally{
     $('positionPause').hidden=true;
     if(!active)progress(version+' · пауза. Для продолжения снова нажми кнопку '+version+'.');
     active=false;
   }
 });
-$('positionPause').onclick=()=>{active=false;};
-$('pause').onclick=()=>{active=false;stopEngine();status('Сохраняю…');};
+$('positionPause').onclick=()=>{active=false;recovery?.abort();stopEngine();};
+$('pause').onclick=()=>{active=false;recovery?.abort();stopEngine();status('Сохраняю…');};
 async function execute(){
+  active=true;lock(true);
+  try{await analyzeWithRecovery(executeAttempt);}
+  finally{active=false;stopEngine();display();}
+}
+async function executeAttempt(){
   const current=await request(db.transaction('runs').objectStore('runs').get(run.id));
   if(current.done!==run.done||current.started!==run.started)await load(run.id);
   if(run.done===games.length)return;
   if(!run.started)run.mode=$('mode').value;
   const offline=run.mode==='off';
   if(offline&&!run.saved)throw Error('Для этой выборки нет готовых оценок. Выбери умную глубину.');
-  active=true;lock(true);
+  if(!active)return;
   const pool=offline?null:createPool(+$('speed').value,()=>active);
   let i=run.done;
   try{
@@ -304,9 +324,8 @@ async function execute(){
       run.done=i+1;await save(i);i++;$('bar').value=i;
     }
   }finally{
-    active=false;stopEngine();
+    stopEngine();
     if(i<games.length)await save(i);
-    display();
   }
 }
 $('go').onclick=()=>task(async()=>{
@@ -320,7 +339,7 @@ $('audit').onclick=()=>task(async()=>{
   const names=new Set(cohort(games).map(p=>p.name));
   if(!names.size)throw Error('Для проверки нужен хотя бы один игрок с 10 партиями.');
   active=true;lock(true);
-  try{
+  try{await analyzeWithRecovery(async()=>{
     const selected=games.filter(g=>g.targets.some(j=>names.has(g.players[j].name)));
     const previous=[];
     for(const g of selected){
@@ -338,7 +357,7 @@ $('audit').onclick=()=>task(async()=>{
     const latest=await request(db.transaction('runs').objectStore('runs').get(run.id));
     if(latest.done!==run.done)throw Error('Запись изменилась. Открой её снова.');
     run={...latest,audit:{v5,v6}};await save();display();
-  }finally{if(!active)status('Проверка остановлена. Анализ партий сохранён.');active=false;}
+  });}finally{if(!active)status('Проверка остановлена. Анализ партий сохранён.');active=false;}
 });
 function download(full){
   const data={schema,detector:run.detector||'STYLE_V4',reference:legacy()?(version()==='STYLE_V5'?v5Reference:undefined):reference,engine:'Stockfish 19 lite',levels:version()==='STYLE_V4'?legacyLevels:levels,pov:'side-to-move',plyBase:0,

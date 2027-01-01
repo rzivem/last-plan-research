@@ -1,3 +1,4 @@
+import {recover,retryTime} from './research-recovery.js?v=1';
 import {rapidPlayer} from './style-rapid.js';
 import {Chess} from './vendor/chess.js';
 
@@ -163,14 +164,27 @@ export function take(d,name,rows,excluded,guard=guardFor(d)){
 }
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 let next=0;
-async function api(path,signal,json=false){
+async function api(path,signal,json,progress){
+  return recover(async()=>{
+    const attempt=new AbortController(),abort=()=>attempt.abort();
+    signal.addEventListener('abort',abort,{once:true});
+    const timer=setTimeout(abort,90000);
+    try{return await fetchRows(path,attempt.signal,json);}
+    catch(e){
+      if(attempt.signal.aborted&&!signal.aborted)throw Error('Нет ответа от Lichess');
+      if(e instanceof SyntaxError)throw Object.assign(Error('Неполный ответ Lichess'),{transient:true});
+      throw e;
+    }finally{clearTimeout(timer);signal.removeEventListener('abort',abort);}
+  },{signal,show:progress,until:()=>next}).then(rows=>{signal.throwIfAborted();return rows;});
+}
+async function fetchRows(path,signal,json){
   while(Date.now()<next){signal.throwIfAborted();await wait(Math.min(250,next-Date.now()));}
   const response=await fetch('https://lichess.org/api/'+path,{signal,
     headers:{Accept:json?'application/json':'application/x-ndjson'}});
   next=Date.now()+1000;
   if(response.status===429){
-    next=Date.now()+Math.max(60,Number(response.headers.get('Retry-After'))||0)*1000;
-    throw Error('Лимит Lichess. Подожди минимум минуту и продолжи сбор.');
+    next=retryTime(response.headers.get('Retry-After'));
+    throw Error('Лимит Lichess');
   }
   if(response.status===404||response.status===410)return null;
   if(!response.ok)throw Error('Lichess · HTTP '+response.status);
@@ -188,14 +202,14 @@ export async function collect(d,excluded,signal,save,progress,guard=guardFor(d))
     if(!d.queue.length||!Number.isFinite(priority(d.queue[0]))){
       progress('Ищу игроков в открытых аренах…');
       if(!arenas){
-        const data=await api('tournament',signal,true);
+        const data=await api('tournament',signal,true,progress);
         arenas=[...data?.finished||[],...data?.started||[]].filter(a=>valid(a.id)&&a.rated&&
           a.variant?.key==='standard'&&!d.arenas.includes(a.id)&&a.nbPlayers>0)
           .sort((a,b)=>Number(b.perf?.key==='rapid')-Number(a.perf?.key==='rapid')||b.nbPlayers-a.nbPlayers);
       }
       const arena=arenas.shift();
       if(!arena)break;
-      const rows=await api('tournament/'+arena.id+'/results?nb=3000',signal);
+      const rows=await api('tournament/'+arena.id+'/results?nb=3000',signal,false,progress);
       d.arenas.push(arena.id);
       enqueue(d,(rows||[]).filter(x=>!x.title&&d.groups[band(x.rating)]<d.people).map(x=>[x.username,x.rating]),guard);
     }else{
@@ -203,7 +217,7 @@ export async function collect(d,excluded,signal,save,progress,guard=guardFor(d))
       progress('Проверяю архив '+name);
       const query=new URLSearchParams({analysed:true,evals:true,rated:true,perfType:'rapid',
         finished:true,ongoing:false,moves:true,sort:'dateDesc',since:d.since,until:d.until,max:Math.min(400,Math.max(30,d.count*6))});
-      const rows=await api('games/user/'+name+'?'+query,signal);
+      const rows=await api('games/user/'+name+'?'+query,signal,false,progress);
       if(!rows&&++missing>=3)throw Error('Lichess не отдаёт архивы (404). Повтори позже или выбери PGN.');
       if(rows)missing=0;
       d.queue.shift();
@@ -279,7 +293,7 @@ async function* arenaRows(ids,signal,progress){
   for(const id of new Set(ids)){
     if(!valid(id))throw Error('Нужен ID арены из 8 символов.');
     progress('Загружаю арену '+id);
-    const rows=await api('tournament/'+id+'/games?evals=true&moves=true&clocks=false',signal);
+    const rows=await api('tournament/'+id+'/games?evals=true&moves=true&clocks=false',signal,false,progress);
     if(!rows)throw Error('Арена '+id+' не найдена.');
     for(const row of rows)if(row?.analysis?.length)yield {...row,studySource:'arena/'+id};
   }

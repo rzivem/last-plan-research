@@ -1,3 +1,5 @@
+import {chessRequests} from './chesscom-requests.js?v=1';
+import {cooldown,delayFor,recover} from './research-recovery.js?v=1';
 import {reportV8} from './detector-v8.js?v=1';
 import {planBatch,auditNext} from './research-audit.js?v=3';
 import {auditSummary} from './research-core.js?v=15';
@@ -18,9 +20,9 @@ const result=req=>new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.one
 let counts=[],preparing=false;
 const queued=()=>run?.batch&&!run.collection;
 const next=()=>queued()?nextIndex(run.batch,counts):-1;
-let db,history,run,games=[],busy=false,halt=false,lock,last=0,budget;
-const controllers=new Set(),archives=new Map();
-function abortRequests(){for(const c of controllers)c.abort();}
+let db,history,run,games=[],busy=false,halt=false,lock,retryController;
+const client=chessRequests(()=>run,check,status);
+const {request,abortRequests}=client;
 
 const active=()=>!halt;
 function check(){if(halt)throw Error('Пауза');}
@@ -369,42 +371,6 @@ async function switchFile(i){
   const [r,list]=await loadStudy(run.batch[i].id);
   run=r;games=list;$('history').value=r.id;draw();
 }
-async function request(path,label){
-  check();
-  const cacheable=/^player\/[^/]+\/games\/(?:archives|\d{4}\/\d{2})$/.test(path);
-  const cached=archives.get(path);
-  if(cached&&Date.now()-cached.at<600000)return cached.data;
-  if(run.options.cohort&&run.series?.length>run.lastSeries){budget=100;run.lastSeries=run.series.length;}
-  if(run.options.perBand&&budget<=0&&run.collection.length>run.lastYield){
-    run.lastYield=run.collection.length;budget=100;
-  }
-  if(budget--<=0)throw Error('Пауза после серии запросов. Продолжи поиск или создай исследование с более широким фильтром.');
-  if(run.retry>Date.now())throw Error('Лимит Chess.com. Продолжи после '+new Date(run.retry).toLocaleTimeString());
-  status(label+' · запрос '+(run.requests+1));
-  const when=last=Math.max(Date.now(),last+850);
-  await new Promise(r=>setTimeout(r,Math.max(0,when-Date.now())));
-  check();
-  if(run.retry>Date.now())throw Error('Лимит Chess.com. Продолжи после '+new Date(run.retry).toLocaleTimeString());
-  run.requests++;
-  const controller=new AbortController();controllers.add(controller);
-  const timer=setTimeout(()=>controller.abort(),20000);
-  try{
-    const r=await fetch('https://api.chess.com/pub/'+path,{signal:controller.signal,credentials:'omit'});
-    if(r.status===404||r.status===410)return {};
-    if(r.status===429)run.retry=Date.now()+Math.max(60,Number(r.headers.get('Retry-After'))||60)*1000;
-    if(!r.ok)throw Error('Chess.com · HTTP '+r.status+'. Попробуй продолжить позже.');
-    const data=await r.json();
-    if(cacheable){
-      archives.delete(path);
-      while(archives.size>=12)archives.delete(archives.keys().next().value);
-      archives.set(path,{at:Date.now(),data});
-    }
-    return data;
-  }catch(e){
-    if(e.name==='AbortError'||e instanceof TypeError)throw Error('Нет ответа от Chess.com. Проверь соединение и продолжи поиск.');
-    throw e;
-  }finally{clearTimeout(timer);controllers.delete(controller);}
-}
 const resumeKey='lp-research-resume-v1';
 let resumeId=null,hiddenRun=false;
 function remember(id){
@@ -444,12 +410,12 @@ let reviewer;
 function pause(automatic=false){
   if(!busy||preparing||!run)return;
   remember(automatic?run.id:null);
-  halt=true;abortRequests();reviewer?.stop();stopEngine();controls();status('Сохраняю…');
+  halt=true;retryController?.abort();abortRequests();reviewer?.stop();stopEngine();controls();status('Сохраняю…');
 }
-async function start(fresh){
+async function start(fresh,failures=0){
   if(busy)return;
   remember(null);hiddenRun=false;
-  busy=true;halt=false;budget=100;controls();
+  busy=true;halt=false;client.reset();controls();
   const pool=createPool(+$('speed').value,active);
   const cache=new Map();
   function showRate(){
@@ -468,7 +434,9 @@ async function start(fresh){
     run=fresh;games=[];$('history').prepend(option(run));$('history').value=run.id;
   }
   draw();status(run.collection?'Собираю выборку…':'Загружаю дебютную базу…');
-  let message;
+  const progressKey=()=>JSON.stringify([run.id,games.length,run.collection?.length,run.jobs?.map(w=>[w.a.whiteCp.length,w.next,w.stage?.depth])]);
+  const initial=progressKey();
+  let message,retry=null;
   try{
     run.lastSeries=run.series?.length||0;
     await save(null,true);
@@ -553,8 +521,9 @@ async function start(fresh){
     }
     message=complete();
   }catch(e){
-    if(!halt&&hiddenRun&&/Stockfish|Нет ответа от Chess.com|Failed to fetch|Load failed|aborted|прерван|истекло время/i.test(e.message)){
-      remember(run.id);halt=true;
+    if(!halt){
+      failures=initial===progressKey()?failures+1:1;
+      retry=delayFor(e,failures,run.retry||0);
     }
     message=halt?'Пауза. Можно продолжить.':e.message;}
   finally{
@@ -565,7 +534,18 @@ async function start(fresh){
     }
     reviewer?.stop();reviewer=null;$('lanes').hidden=true;releaseEngine();lock?.release().catch(()=>{});lock=null;
     if(!halt)remember(null);
-    try{await save();}catch{remember(null);message='Не удалось сохранить прогресс. Скачай готовые партии до закрытия вкладки.';}
+    try{await save();}catch{retry=null;remember(null);message='Не удалось сохранить прогресс. Скачай готовые партии до закрытия вкладки.';}
+    if(!halt&&retry!==null){
+      retryController=new AbortController();
+      remember(run.id);
+      const resume=await cooldown(retry,retryController.signal,status,message);
+      retryController=null;
+      if(resume&&!halt){
+        busy=false;
+        queueMicrotask(()=>start(null,failures));return;
+      }
+      message='Пауза. Можно продолжить.';
+    }
     busy=false;draw();status(message);
     $('history').selectedOptions[0].text=option(run).text;
     if(resumeId&&!document.hidden)queueMicrotask(restore);
@@ -674,14 +654,18 @@ $('auditReports').onchange=async e=>{
   if(!files.length||busy)return;
   await prepareBatch(async()=>{
     let cancelled=false;
-    const worker=detector(()=>!cancelled),cancel=$('cancelPlan');
-    cancel.hidden=false;cancel.onclick=()=>{cancelled=true;worker.stop();};
+    const worker=detector(()=>!cancelled),cancel=$('cancelPlan'),planning=new AbortController();
+    cancel.hidden=false;cancel.onclick=()=>{cancelled=true;planning.abort();worker.stop();};
     try{
       const rows=await savedRuns(files,(name,i)=>{
         if(cancelled)throw Error('Отменено');
         $('planStatus').textContent='Читаю отчёт '+i+' · '+name;
       });
-      await planBatch(rows,worker.analyze,(i,n)=>{
+      await planBatch(rows,async job=>{
+        const game=await recover(()=>worker.analyze(job),{signal:planning.signal,show:s=>$('planStatus').textContent=s});
+        if(cancelled)throw Error('Отменено');
+        return game;
+      },(i,n)=>{
         if(cancelled)throw Error('Отменено');
         $('planStatus').textContent='Отбор без Stockfish · партия '+i+' / '+n;
       },$('auditMode').value==='extended');
@@ -748,7 +732,7 @@ function suspend(){
 function restore(){
   if(document.hidden||!run)return;
   if(busy){
-    if(!preparing&&!halt){keepAwake();remember(null);}
+    if(!preparing&&!halt&&!retryController){keepAwake();remember(null);}
     return;
   }
   if(resumeId===run.id){
@@ -786,6 +770,7 @@ try{
     req.onsuccess=()=>{
       const cursor=req.result;
       if(!cursor)return ok(rows);
+      if(cursor.value.styleDownload){cursor.continue();return;}
       const {id,started,collection,audit,reuse,target,options,fileName}=cursor.value;
       rows.push({id,started,collection:collection&&{length:collection.length},audit,reuse,target,options,fileName});
       cursor.continue();

@@ -1,3 +1,4 @@
+import {recover} from './research-recovery.js?v=1';
 import {analyze810,labels810} from './style-choices89.js?v=8.10';
 import {coverage810,pilotId,readPilot,pilotPlan,executePilot,exportPilot,progress6} from './style-pilot.js?v=8.10';
 import {documents} from './research-zip.js';
@@ -8,7 +9,7 @@ const read=req=>new Promise((resolve,reject)=>{
   req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
 });
 export function installPilot($,task,current){
-  let db,job,busy=true,active=false,running=false,token=null;
+  let db,job,recovery,busy=true,active=false,running=false,token=null;
   const status=s=>$('pilotStatus').textContent=s;
   const menu=$('pilotHistory');
   let report89=null;
@@ -48,7 +49,10 @@ export function installPilot($,task,current){
       if(data.schema!=='last-plan.style.v1')throw Error('Нужны полные JSON · '+name);
       sources.push(data.games);
     }
-    const result=await analyze810(job,(n,total,stage='Проверка')=>status(stage+' · '+n+' / '+total),()=>active,sources);
+    if(!active)return;
+    recovery=new AbortController();
+    const result=await recover(()=>analyze810(job,(n,total,stage='Проверка')=>status(stage+' · '+n+' / '+total),()=>active,sources),
+      {signal:recovery.signal,show:status});
     if(!result)return status('V8.10 остановлена.');
     report89=result;
     $('choicesPlayer').replaceChildren(...result.profiles.map((p,i)=>new Option(p.name,String(i))));
@@ -130,13 +134,13 @@ export function installPilot($,task,current){
       try{await fn();}catch(e){status('Ошибка №6 · '+e.message);}
       finally{
         if(running)stopEngine();
-        active=false;running=false;token?.release().catch(()=>{});token=null;
+        active=false;running=false;recovery=null;token?.release().catch(()=>{});token=null;
       }
     });
   }
   menu.onchange=()=>safely(()=>restore(menu.value));
   $('pilotPause').onclick=()=>{
-    active=false;if(running)stopEngine();status('Остановка…');lock(busy);
+    active=false;recovery?.abort();if(running)stopEngine();status('Остановка…');lock(busy);
   };
   $('pilotPlan').onclick=()=>safely(async()=>{
     const files=[...$('pilotFiles').files],sources=[],names=[],budget={count:0,bytes:0};
@@ -171,7 +175,19 @@ export function installPilot($,task,current){
     status('Готово к запуску · до '+Math.ceil(left*plan.limits.t/60000)+' мин при ×1 по лимитам первого прохода. Повторные проверки займут дополнительное время.');
   });
   async function run(){
+    recovery=new AbortController();
+    const {signal}=recovery;
+    try{
+      await recover(async()=>{
+        try{await runAttempt(signal);}
+        catch(e){stopEngine();throw e;}
+      },{signal,show:status,progress:()=>progress6(job).done});
+      if(signal.aborted)status('Пауза. Прогресс сохранён.');
+    }finally{recovery=null;}
+  }
+  async function runAttempt(signal){
     await restore(job.id);
+    if(signal.aborted)return;
     if(job.tasks.every(t=>t.result&&!t.result.pending))return;
     running=active=true;lock(true);await wake();
     const speed=+$('pilotSpeed').value,pool=createPool(speed,()=>active);

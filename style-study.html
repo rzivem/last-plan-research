@@ -18,6 +18,37 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 </style></head>
 <body><main><a href="./">‹ Все исследования</a>
 <h1>Исследование стиля · V9.3</h1>
+<section id="cc-download">
+<h2>Chess.com · скачать партии</h2>
+<form id="cc-form" style="border:0;padding:0;margin:0">
+<div class="grid">
+<label style="grid-column:1/-1">Выборка<select id="cc-kind"><option value="bands" selected>Несколько рейтинговых групп</option><option value="group">Разные игроки</option><option value="cohort">Серии игроков по сотням</option><option value="single">Один случайный игрок</option></select></label>
+<label><span id="cc-ratingLabel">Первая сотня</span><select id="cc-band"></select></label>
+<label id="cc-lastLabel">Последняя сотня<select id="cc-lastBand"></select></label>
+<label>Контроль<select id="cc-clock">
+<optgroup label="Рапид"><option value="rapid">Весь рапид</option><option value="rapid:600" selected>10+0</option><option value="rapid:900+10">15+10</option><option value="rapid:1800">30+0</option></optgroup>
+<optgroup label="Блиц"><option value="blitz">Весь блиц</option><option value="blitz:180">3+0</option><option value="blitz:180+2">3+2</option><option value="blitz:300">5+0</option><option value="blitz:300+5">5+5</option></optgroup>
+<optgroup label="Пуля"><option value="bullet">Вся пуля</option><option value="bullet:60">1+0</option><option value="bullet:120+1">2+1</option></optgroup>
+</select></label>
+<label><span id="cc-countLabel">Партий на сотню</span><input id="cc-count" type="number" inputmode="numeric" min="1" max="500" value="25" required></label>
+<label id="cc-interval" hidden>Интервал от<select id="cc-hours"><option value="0">Без паузы</option><option value="1">1 час</option><option value="6">6 часов</option><option value="24" selected>24 часа</option><option value="72">3 дня</option><option value="168">7 суток</option><option value="336">14 суток</option></select></label>
+<label id="cc-maxLabel" hidden>Интервал до, ч<input id="cc-maxHours" type="number" min="1" max="8760" value="168" required disabled></label>
+<label id="cc-daysLabel" hidden>За последние дни<input id="cc-days" type="number" min="1" max="365" value="60" required disabled></label>
+<label id="cc-peopleLabel" hidden>Игроков на сотню<input id="cc-people" type="number" min="1" max="100" value="5" required disabled></label>
+<label id="cc-capLabel">На игрока до<input id="cc-cap" type="number" inputmode="numeric" min="1" max="500" value="1" required></label>
+</div>
+
+<p id="cc-plan"></p>
+<label>Ники Chess.com через пробел · необязательно<textarea id="cc-names" rows="2" placeholder="По умолчанию случайные игроки"></textarea></label>
+<p id="cc-hint"></p>
+<button class="primary" id="cc-start" disabled>Собрать и скачать</button>
+</form>
+<label id="cc-saved" hidden>Сохранённые выборки Chess.com<select id="cc-history"></select></label>
+<progress id="cc-bar" hidden></progress>
+<p role="status" id="cc-status"></p>
+<div class="grid"><button id="cc-toggle" hidden>Продолжить</button><button id="cc-save" hidden>Скачать</button></div>
+<small>Одна выборка — JSON, группы и серии — ZIP. Для исследования стиля загрузи файл ниже. Уже собранные партии исключаются на обеих страницах.</small>
+</section>
 <section>
 <h2>Lichess · разобранные партии</h2>
 <p>Рейтинговый рапид 10+0 за 180 дней. Оба игрока в одной сотне Lichess на момент игры. Без титулов, ботов и предварительных рейтингов.</p>
@@ -202,4 +233,4 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <p>Проверка использует готовые варианты Stockfish. При остановке её можно запустить заново. Подробные результаты доступны в JSON.</p></details>
 <div id="stats"></div>
 </section>
-</main><script type="module" src="./style-ui.js?v=9.3"></script></body></html>
+</main><script type="module" src="./style-ui.js?v=9.3.1"></script><script type="module" src="./style-chesscom.js?v=1"></script></body></html>
