@@ -204,3 +204,4 @@ export function compact81(report){
     tuple:['axisIndex','ownCount','ownMean','choiceCount','choiceMean'],decimals:7},
     games:report.games.map(g=>({...g,sides:g.sides.map(s=>({...s,phases:s.phases.map(pack)}))}))};
 }
+export {describe,context,features};

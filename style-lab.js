@@ -1,3 +1,4 @@
+import {report9,axes9,riskLabels} from './style-v9.js?v=9';
 import {report88} from './style-reliability.js?v=8.8';
 import {report87} from './style-profile.js?v=8.7';
 import {behavior,habitLabels,openingLabels} from './style-behavior.js?v=8.7';
@@ -95,8 +96,9 @@ export function showLab(run,games){
   }
 }
 export async function study(run,games,active,status,version='V7'){
+  $('v8File').hidden=true;report8=null;$('v8Results').replaceChildren();
   status(version+' · открываю выборку');
-  const reliable=version==='V8.8',profile=reliable||version==='V8.7',axes86=profile||version==='V8.6',sequence=axes86||version==='V8.5',latest=sequence||version==='V8.4',fresh=latest||version==='V8.3';
+  const ninth=version==='V9.0',reliable=ninth||version==='V8.8',profile=reliable||version==='V8.7',axes86=profile||version==='V8.6',sequence=axes86||version==='V8.5',latest=sequence||version==='V8.4',fresh=latest||version==='V8.3';
   const prefix={'V8.3':'features83/','V8.4':'features84/','V8.5':'features85/'}[version]||'';
   const id=(sequence?'features85/':prefix)+current,db=await storage();
   const saved=await request(db.transaction('records').objectStore('records').get(id));
@@ -144,6 +146,13 @@ export async function study(run,games,active,status,version='V7'){
     if(axes86)report8=report86(report8,extra);
     if(profile)report8=report87(report8,extra);
     if(reliable)report8=report88(report8);
+    if(ninth){
+      const file=$('v9Pilot').files?.[0];
+      const pilot=file?JSON.parse((await file.text()).replace(/^\uFEFF/,'')):null;
+      const next=await report9(report8,games,pilot,active,status);
+      if(!next)return;
+      report8=next;
+    }
     render8(report8);
     $('v8File').hidden=false;
     const {overall,individuals}=report8.summary;
@@ -340,7 +349,28 @@ function showNorm(body,norm,name){
     line(d,'p',components[k]+' · r '+fmt(v.r)+' · q '+(v.q==null?'—':v.q.toFixed(3))+' · игроков '+v.players);
   }
 }
-function render8({summary,excluded,axes,detector,diagnostics,norm,opportunities,sequences,strategy,profile87,reliability88}){
+function draw9(body,data,name){
+  const a=data.audit;
+  line(body,'h3','V9 · экспериментальная шкала 0–10');
+  line(body,'small','Сравнений MultiPV · '+a.panels+' · из №6 совпало '+a.matched+' · пропущено по глубине '+a.low);
+  if(!name){
+    line(body,'p','Выбери игрока для просмотра профиля. Ниже — проверка повторяемости внутри рейтинговых групп.');
+    for(const [k,t] of Object.entries(data.tests))
+      line(body,'small',axes9[k][0]+' · пар '+t.players+' · r '+fmt(t.r)+' · q '+fmt(t.q));
+    return;
+  }
+  const p=data.players[name];
+  line(body,'p',p.reference==='external-comparison'?'Сравнение с общей выборкой Lichess без поправки на рейтинг. Переносимость не проверена.':'Поправки на рейтинг и дебют применены к позиционным признакам. MultiPV сравнивается с общей выборкой №6.');
+  line(body,'small','5 — центр. Вес показывает силу стягивания к центру, 100% означает полный вес. Прочерк — недостаточно данных.');
+  for(const [k,t] of Object.entries(p.axes)){
+    line(body,'p',axes9[k][0]+' · '+fmt(t.score)+(t.score==null?'':' / 10 · вес '+Math.round(100*t.weight)+'%'));
+    if(k==='risk')for(const [id,title] of Object.entries(riskLabels)){
+      const m=p.metrics[id];
+      line(body,'small',title+' · '+m.n+' решений в '+m.games+' партиях · '+(m.z==null?'мало данных':m.z>0?'выше центра':m.z<0?'ниже центра':'центр'));
+    }
+  }
+}
+function render8({style9,summary,excluded,axes,detector,diagnostics,norm,opportunities,sequences,strategy,profile87,reliability88}){
   const fresh=detector!=='STYLE_V8.0';
   const keys=axes,labels=fresh?components:legacyLabels;
   $('v8File').textContent='Скачать JSON '+detector.replace('STYLE_','');
@@ -354,7 +384,7 @@ function render8({summary,excluded,axes,detector,diagnostics,norm,opportunities,
     const audit=section(root,'Исключённые ходы');
     line(audit,'small','Шах или вынужденный ответ · '+t.forced+' · обратные взятия · '+t.recapture+' · крайняя оценка · '+t.decided+' · потеря более 5 п. п. · '+t.loss);
   }
-  if(!hasChoice)line(root,'p','Нет сравнений MultiPV. Риск, упрощение и материализм остаются без оценки.');
+  if(!hasChoice&&!style9)line(root,'p','Нет сравнений MultiPV. Риск, упрощение и материализм остаются без оценки.');
   const names=Object.keys(players).sort((a,b)=>a.localeCompare(b));
   const select=(title,options)=>{
     const label=line(root,'label',title),node=line(label,'select','');
@@ -370,6 +400,7 @@ function render8({summary,excluded,axes,detector,diagnostics,norm,opportunities,
     body.replaceChildren();
     const p=person.value?players[person.value]:overall,s=scope.value,c=channel.value;
     line(body,'p',p.games+' сторон · '+p.white+' белыми · '+p.prefixes+' разных начал');
+    if(style9&&s==='after'&&c==='own')draw9(body,style9,person.value);
     if(reliability88&&s==='after'&&c==='own')showReliability(body,reliability88,person.value);
     if(profile87&&s==='after'&&c==='own')showBehavior(body,profile87,person.value);
     if(strategy&&s==='after'&&c==='own')showAxes(body,strategy,person.value);
