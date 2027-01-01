@@ -1,3 +1,4 @@
+import {report91,preview9,apply9,botLabels} from './style-bot9.js?v=9.1';
 import {report9,axes9,riskLabels} from './style-v9.js?v=9';
 import {report88} from './style-reliability.js?v=8.8';
 import {report87} from './style-profile.js?v=8.7';
@@ -98,7 +99,7 @@ export function showLab(run,games){
 export async function study(run,games,active,status,version='V7'){
   $('v8File').hidden=true;report8=null;$('v8Results').replaceChildren();
   status(version+' · открываю выборку');
-  const ninth=version==='V9.0',reliable=ninth||version==='V8.8',profile=reliable||version==='V8.7',axes86=profile||version==='V8.6',sequence=axes86||version==='V8.5',latest=sequence||version==='V8.4',fresh=latest||version==='V8.3';
+  const bots91=version==='V9.1',ninth=bots91||version==='V9.0',reliable=ninth||version==='V8.8',profile=reliable||version==='V8.7',axes86=profile||version==='V8.6',sequence=axes86||version==='V8.5',latest=sequence||version==='V8.4',fresh=latest||version==='V8.3';
   const prefix={'V8.3':'features83/','V8.4':'features84/','V8.5':'features85/'}[version]||'';
   const id=(sequence?'features85/':prefix)+current,db=await storage();
   const saved=await request(db.transaction('records').objectStore('records').get(id));
@@ -146,14 +147,16 @@ export async function study(run,games,active,status,version='V7'){
     if(axes86)report8=report86(report8,extra);
     if(profile)report8=report87(report8,extra);
     if(reliable)report8=report88(report8);
+    let examples=[];
     if(ninth){
       const file=$('v9Pilot').files?.[0];
       const pilot=file?JSON.parse((await file.text()).replace(/^\uFEFF/,'')):null;
       const next=await report9(report8,games,pilot,active,status);
       if(!next)return;
-      report8=next;
+      report8=bots91?report91(next):next;
+      if(bots91)examples=preview9(next,games,pilot);
     }
-    render8(report8);
+    render8(report8,examples);
     $('v8File').hidden=false;
     const {overall,individuals}=report8.summary;
     status(version+' · '+report8.games.length+' партий · '+individuals+' игроков · '+overall.decisions+' решений');
@@ -370,7 +373,42 @@ function draw9(body,data,name){
     }
   }
 }
-function render8({style9,summary,excluded,axes,detector,diagnostics,norm,opportunities,sequences,strategy,profile87,reliability88}){
+function botView(body,profile,examples){
+  const active=Object.entries(profile.preferences).filter(([,m])=>m.value!=null)
+    .sort((a,b)=>Math.abs(b[1].value)-Math.abs(a[1].value));
+  line(body,'h3','Профиль бота · V9.1');
+  line(body,'p','Активно '+active.length+' из 32 предпочтений. Совпадение стиля с игроком пока не подтверждено.');
+  const save=line(body,'button','Скачать профиль бота');
+  save.onclick=()=>{
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([JSON.stringify(profile)],{type:'application/json'}));
+    a.download='last-plan-bot-v9.1-'+Date.now()+'.json';
+    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  };
+  const box=section(body,'Влияние предпочтений');
+  for(const [k,m] of active)line(box,'p',botLabels[k]+' · '+(m.value>0?'+':'')+fmt(m.value)+' · решений '+m.n);
+  if(!examples.length){
+    line(body,'small','Для примеров ходов нужен MultiPV в партиях или подходящий отчёт №6.');
+    return;
+  }
+  const lab=section(body,'Как профиль меняет выбор ходов',true);
+  line(lab,'small','У близких ходов одинаковая исходная вероятность. Это проверка механизма без Maia.');
+  const select=line(line(lab,'label','Пример'),'select','');
+  examples.forEach((x,i)=>select.add(new Option('Партия '+x.game+' · полуход '+x.ply,String(i))));
+  const power=line(line(lab,'label','Сила влияния профиля'),'input','');
+  power.type='range';power.min=0;power.max=100;power.value=35;
+  const output=line(lab,'div','');
+  function update(){
+    output.replaceChildren();
+    const {options}=examples[+select.value];
+    const prior=Object.fromEntries(options.map(x=>[x.uci,1/options.length]));
+    const after=apply9(profile,options,prior,+power.value/100);
+    line(output,'small','Сила · '+power.value+'%');
+    for(const [u,v] of Object.entries(after))line(output,'p',u+' · '+(prior[u]*100).toFixed(1)+'% → '+(v*100).toFixed(1)+'%');
+  }
+  power.oninput=select.onchange=update;update();
+}
+function render8({bots,style9,summary,excluded,axes,detector,diagnostics,norm,opportunities,sequences,strategy,profile87,reliability88},examples){
   const fresh=detector!=='STYLE_V8.0';
   const keys=axes,labels=fresh?components:legacyLabels;
   $('v8File').textContent='Скачать JSON '+detector.replace('STYLE_','');
@@ -400,6 +438,10 @@ function render8({style9,summary,excluded,axes,detector,diagnostics,norm,opportu
     body.replaceChildren();
     const p=person.value?players[person.value]:overall,s=scope.value,c=channel.value;
     line(body,'p',p.games+' сторон · '+p.white+' белыми · '+p.prefixes+' разных начал');
+    if(bots&&s==='after'&&c==='own'){
+      if(person.value)botView(body,bots[person.value],examples);
+      else line(body,'p','Выбери игрока для экспорта профиля бота V9.1.');
+    }
     if(style9&&s==='after'&&c==='own')draw9(body,style9,person.value);
     if(reliability88&&s==='after'&&c==='own')showReliability(body,reliability88,person.value);
     if(profile87&&s==='after'&&c==='own')showBehavior(body,profile87,person.value);
