@@ -1,5 +1,5 @@
-import {analyze89,labels89} from './style-choices89.js?v=8.9';
-import {pilotId,readPilot,pilotPlan,executePilot,exportPilot,progress6} from './style-pilot.js?v=1';
+import {analyze810,labels810} from './style-choices89.js?v=8.10';
+import {coverage810,pilotId,readPilot,pilotPlan,executePilot,exportPilot,progress6} from './style-pilot.js?v=8.10';
 import {documents} from './research-zip.js';
 import {createPool} from './research-pool.js?v=5';
 import {stopEngine} from './research-engine.js?v=6';
@@ -18,11 +18,16 @@ export function installPilot($,task,current){
   }
   function show89(){
     const sample=$('choicesGroup').value,g=report89.groups[sample];
+    $('choicesAudit').hidden=sample!=='random';
+    const titles={all:'Все позиции',old:'Фильтр фигур',contact:'Фильтр пешек'};
+    $('choicesAudit').textContent='Проверка отбора · пешечная уступка\n'+Object.entries(report89.audit).map(([k,a])=>
+      titles[k]+' · '+a.observed+' из '+a.positions+' ('+(100*a.observed/a.positions).toFixed(1)+'%) · у '+a.players+' игроков, в обеих половинах у '+a.both
+    ).join('\n')+'\nГруппы пересекаются. Сравнение на случайной части №6.';
     $('choicesStats').textContent=(report89.settings.recaptures==='excluded'?'Ответные взятия исключены. ':'Ответные взятия не проверены. ')+g.total+' позиций · общий выбор '+(g.status.choice||0)+
       ' · ход вне MultiPV среди нерешённых '+(g.status.outside||0)+' · глубина ниже 12 у '+g.low;
     $('choicesList').textContent=Object.entries(g.features).map(([k,f])=>{
       const test=report89.tests[k];
-      return labels89[k]+'\n'+[f.legal,f.comparable,f.observed].join(' → ')+
+      return labels810[k]+'\n'+[f.legal,f.comparable,f.observed].join(' → ')+
         ' · выбрано '+f.chosen+' из '+f.observed+'\nПри допуске 3 п.п. осталось '+f.strict+
         (sample==='random'?' · в обеих половинах у '+test.both+' игроков':'');
     }).join('\n\n');
@@ -30,7 +35,7 @@ export function installPilot($,task,current){
   function profile89(){
     const p=report89.profiles[+$('choicesPlayer').value];
     $('choicesProfile').textContent='Число решений в ранней и поздней половинах\n'+
-      Object.entries(p.random).map(([k,[a,b]])=>labels89[k]+' · '+a.length+' / '+b.length).join('\n');
+      Object.entries(p.random).map(([k,[a,b]])=>labels810[k]+' · '+a.length+' / '+b.length).join('\n');
   }
   $('choicesSources').onchange=()=>{reset89();lock(busy);};
   $('choicesPlayer').onchange=profile89;
@@ -43,24 +48,24 @@ export function installPilot($,task,current){
       if(data.schema!=='last-plan.style.v1')throw Error('Нужны полные JSON · '+name);
       sources.push(data.games);
     }
-    const result=await analyze89(job,(n,total,stage='Проверка')=>status(stage+' · '+n+' / '+total),()=>active,sources);
-    if(!result)return status('V8.9 остановлена.');
+    const result=await analyze810(job,(n,total,stage='Проверка')=>status(stage+' · '+n+' / '+total),()=>active,sources);
+    if(!result)return status('V8.10 остановлена.');
     report89=result;
     $('choicesPlayer').replaceChildren(...result.profiles.map((p,i)=>new Option(p.name,String(i))));
     $('choicesGroup').value='random';
     show89();profile89();$('choicesResult').hidden=false;
-    status('Готово · V8.9. Сохрани исходный JSON №6 отдельно.');
+    status('Готово · V8.10. Сохрани исходный JSON №6 отдельно.');
   });
   $('choicesSave').onclick=()=>{
     if(!report89||busy)return;
     const a=document.createElement('a');
     a.href=URL.createObjectURL(new Blob([JSON.stringify(report89)],{type:'application/json'}));
-    a.download='last-plan-choices89-'+Date.now()+'.json';
+    a.download='last-plan-choices810-'+Date.now()+'.json';
     a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
   };
   function lock(flag){
     busy=flag;
-    for(const id of ['choicesSources','pilotFiles','pilotPlan','pilotSpeed'])$(id).disabled=flag||!db;
+    for(const id of ['pilotSelector','choicesSources','pilotFiles','pilotPlan','pilotSpeed'])$(id).disabled=flag||!db;
     menu.disabled=flag||!db||!menu.options.length;
     $('pilotExport').disabled=flag||!job;
     const finished=job&&job.tasks.every(t=>t.result&&!t.result.pending);
@@ -69,12 +74,20 @@ export function installPilot($,task,current){
     $('pilotStart').textContent=finished?'Расчёт завершён':job?.tasks.some(t=>t.result)?'Продолжить №6':'Запустить №6';
     $('pilotPause').hidden=!active;
   }
+  let displayed=null;
   function display(){
     if(!job)return;
+    if(displayed!==job){
+      displayed=job;
+      const names={random:'случайные',risk:'фигуры',pawn:'пешки',material:'материал',exchange:'размен'};
+      $('pilotCoverage').textContent='Позиции по плану в обеих половинах серии · '+
+        Object.entries(coverage810(job.tasks)).map(([k,a])=>names[k]+' '+a.both+' из '+a.players).join(', ')+
+        ' игроков. Фактический выбор проверяется отдельно.';
+    }
     const t=progress6(job);
     $('pilotBar').max=t.total;$('pilotBar').value=t.done;
     $('pilotStats').textContent=job.players+' игроков · '+job.count+' партий · повторов '+job.duplicates+
-      ' · случайных '+t.random+' · тематических '+t.targeted+' (риск '+t.risk+', материал '+t.material+', размен '+t.exchange+')';
+      ' · случайных '+t.random+' · тематических '+t.targeted+' ('+(job.selector==='8.10'?'пешки '+t.pawn:'риск '+t.risk)+', материал '+t.material+', размен '+t.exchange+')';
     $('pilotProgress').textContent=t.done+' / '+t.total+' · с близкой альтернативой '+t.choice+' · глубина ниже 12 у '+t.low;
   }
   function write(store,key,value){
@@ -146,7 +159,7 @@ export function installPilot($,task,current){
       sources.push(selected.games);names.push(selected.title);
     }
     const plan=imported?await readPilot(imported,(n,total)=>status('Проверяю план · '+n+' / '+total),()=>active):
-      await pilotPlan(sources,(n,total)=>status('Отбор без движка · '+n+' / '+total+' игроков'),()=>active);
+      await pilotPlan(sources,(n,total)=>status('Отбор без движка · '+n+' / '+total+' игроков'),()=>active,$('pilotSelector').value==='8.10');
     if(!plan)return status('Подготовка остановлена. Прежний план сохранён.');
     const title=new Date().toISOString().slice(0,19).replace('T',' ')+' UTC · '+plan.players+' игроков';
     const id=title+'/'+crypto.randomUUID();

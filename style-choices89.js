@@ -1,7 +1,8 @@
+import {pawn810,concession810} from './style-risk810.js?v=8.10';
 import {Chess} from './vendor/chess.js';
 import {position} from './style-position.js?v=7';
 import {exchangeAfter,VAL} from './style-v6.js?v=8.4';
-import {readPilot,collectSources} from './style-pilot.js?v=1';
+import {readPilot,collectSources} from './style-pilot.js?v=8.10';
 import {stability,adjust} from './style-diagnostics.js?v=8.3';
 
 export const labels89={
@@ -9,12 +10,13 @@ export const labels89={
   material:'Взятие с прибылью по SEE', exchange:'Равноценное взятие фигур',
   attack:'Усиление атаки у короля', tension:'Снятие пешечного контакта'
 };
-const keys=Object.keys(labels89);
+export const labels810={...labels89,pawn:'Продвижение пешки с SEE −1'};
+export const analyze810=(data,progress,active,sources)=>analyze89(data,progress,active,sources,'8.10');
 const square=i=>'abcdefgh'[i&7]+(8-(i>>4));
 const win=cp=>100/(1+Math.exp(-.00368208*cp));
 const pressure=a=>a.zone+2*a.attackers;
 const contacts=(c,b,s,o)=>b[s].units.reduce((n,z)=>n+(c._board[z].type==='p'?b[o].pawn[z]:0),0);
-const bins=fn=>Object.fromEntries(keys.map(k=>[k,fn()]));
+
 
 // Only pre-move geometry and the candidate move. Preserve unknown SEE.
 export function alternatives89(fen){
@@ -30,7 +32,7 @@ export function alternatives89(fen){
       const near=Math.abs((m.to&7)-(b[o].king&7))<=1&&Math.abs((m.to>>4)-(b[o].king>>4))<=2;
       const delta=pressure(b[s])-pressure(a[s]);
       const after=contacts(c,b,s,o);
-      return {u,
+      return {u,pawn:concession810(m,net),contact:pawn810(c,m,net),
         risk:piece&&attacked&&(capture||c.inCheck()||near)?(net==null?null:net<0):false,
         exposure:pressure(b[o])-pressure(a[o])+a[s].shield-b[s].shield>=1,
         material:capture&&m.piece!=='k'&&!m.promotion?(net==null?null:net>=1):false,
@@ -48,7 +50,7 @@ export function contrast89(options,played,key){
   const action=values.find(x=>x.u===played)?.[key];
   return {fraction:yes/values.length,action:action??null};
 }
-function group(){
+function group(bins){
   return {total:0,depths:{},status:{},low:0,features:bins(()=>({
     legal:0,comparable:0,observed:0,chosen:0,expected:0,strict:0
   }))};
@@ -68,11 +70,16 @@ function previousCapture(t,row){
   if(c.fen()!==t.fen)throw Error('Позиция не совпала · '+t.game);
   return prev.captured?square(prev.to):null;
 }
-export async function analyze89(data,progress=()=>{},active=()=>true,sources=[]){
+export async function analyze89(data,progress=()=>{},active=()=>true,sources=[],version="8.9"){
   const job=await readPilot(data,progress,active);
   if(!job)return null;
   if(job.tasks.some(t=>!t.result||t.result.pending))throw Error('Заверши расчёт №6.');
-  const groups={random:group(),risk:group(),exchange:group(),material:group()};
+  const extended=version==='8.10';
+  if(!extended&&job.tasks.some(t=>t.theme==='pawn'))throw Error('Для новой темы нужна V8.10.');
+  const keys=Object.keys(extended?labels810:labels89);
+  const bins=fn=>Object.fromEntries(keys.map(k=>[k,fn()]));
+  const groups=Object.fromEntries(['random','risk','exchange','material',...(extended?['pawn']:[])].map(k=>[k,group(bins)]));
+  const audit={};
   const history=new Map();
   if(sources.length)for(const rows of collectSources(sources).players.values())
     for(const row of rows)history.set(row.id,row);
@@ -92,7 +99,7 @@ export async function analyze89(data,progress=()=>{},active=()=>true,sources=[])
     if(r.depth<12){g.low++;continue;}
     const target=history.size?previousCapture(t,history.get(t.game)):null;
     const legal=alternatives89(t.fen),byMove=new Map(legal.map(x=>[x.u,x]));
-    if(sample!=='random'&&!byMove.get(t.tags[sample])?.[sample])throw Error('Тема не подтверждена · '+t.game);
+    if(sample!=='random'&&!byMove.get(t.tags[sample])?.[sample==='pawn'?'contact':sample])throw Error('Тема не подтверждена · '+t.game);
     const top=win(r.mpv[0][1]);
     const options=limit=>r.mpv.filter(([,cp])=>top-win(cp)<=limit).map(([u])=>byMove.get(u));
     // Drop ALL immediate recapture candidates, even when not played.
@@ -113,6 +120,17 @@ export async function analyze89(data,progress=()=>{},active=()=>true,sources=[])
       signals[k]={action,fraction,robust};
       if(sample==='random')p.random[k][t.half].push(+action-fraction);
     }
+    if(extended&&sample==='random'){
+      for(const [filter,accept] of Object.entries({all:true,old:pool.some(x=>x.risk),contact:pool.some(x=>x.contact)})){
+        if(!accept)continue;
+        const a=audit[filter]??={positions:0,observed:0,chosen:0,strict:0,halves:new Map()};
+        a.positions++;
+        if(!signals.pawn)continue;
+        a.observed++;a.chosen+=+signals.pawn.action;a.strict+=+signals.pawn.robust;
+        if(!a.halves.has(name))a.halves.set(name,[0,0]);
+        a.halves.get(name)[t.half]++;
+      }
+    }
     rows.push({game:t.game,i:t.i,sample,name,recaptureSquare:history.size?target:undefined,half:t.half,status:r.status,signals});
   }
   const profiles=[...players.values()];
@@ -124,6 +142,11 @@ export async function analyze89(data,progress=()=>{},active=()=>true,sources=[])
     tests[k].twoEach=profiles.filter(p=>p.random[k].every(a=>a.length>=2)).length;
   }
   adjust(Object.values(tests));
-  return {schema:'last-plan.style.choices.v8.9',groups,profiles,tests,rows,
+  for(const a of Object.values(audit)){
+    a.players=a.halves.size;
+    a.both=[...a.halves.values()].filter(([x,y])=>x&&y).length;
+    delete a.halves;
+  }
+  return {schema:'last-plan.style.choices.v'+version,...(extended?{audit}:{}),groups,profiles,tests,rows,
     settings:{recaptures:history.size?"excluded":"unknown",depthMin:12,maxLossPP:5,strictPP:3,permutations:9999,stability:'random only, within rating bands, BH',scores:null}};
 }

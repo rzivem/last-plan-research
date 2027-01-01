@@ -17,7 +17,7 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 #lanes b{color:#bde49e}#lanes small{display:block;margin-top:8px;font-size:12px}
 </style></head>
 <body><main><a href="./">‹ Все исследования</a>
-<h1>Исследование стиля · V8.9</h1>
+<h1>Исследование стиля · V8.10</h1>
 <section>
 <h2>Lichess · разобранные партии</h2>
 <p>Рейтинговый рапид 10+0 за 180 дней. Оба игрока в одной сотне Lichess на момент игры. Без титулов, ботов и предварительных рейтингов.</p>
@@ -57,14 +57,19 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <h2>№6 · выборочный MultiPV</h2>
 <p>Загрузи готовый план №6 или выбери вместе полные JSON №3.1, №3.2, №4 и №5. Без файлов используется текущая выборка из истории. Нужны серии по 40 партий Lichess 10+0.</p>
 <label>План №6, отчёт №6 или исходные JSON / ZIP<input id="pilotFiles" type="file" multiple accept=".json,.zip"></label>
+<label>Отбор для нового плана<select id="pilotSelector" disabled>
+<option value="6">№6 · исходный отбор</option>
+<option value="8.10">V8.10 · пешечные уступки, материал и размены</option>
+</select></label>
+<small>Выбор действует только при подготовке из партий. Готовый план сохраняет свой отбор. V8.10 пропускает ответные взятия при поиске тем. Для каждого игрока планирует две темы, каждую в обеих половинах одним цветом, если хватает позиций.</small>
 <button id="pilotPlan" disabled>Подготовить №6 без движка</button>
 <details><summary>Как устроен отбор</summary>
 <p>До восьми случайных и четырёх тематических позиций на игрока из разных партий. Учитываются цвет и половина серии. После первых 20 полуходов пропускаем шахи, позиции без выбора и позиции с оценкой до хода за пределами ±5 пешек.</p>
-<p>Темы выбираются по возможным разменам, взятию материала и уступкам по SEE. Сыгранный ход и исход партии не используются для определения темы. Группы сохраняются раздельно в одном JSON.</p>
+<p>Темы выбираются по возможным разменам, взятию материала и уступкам по SEE. В V8.10 ищем продвижение пешки с SEE −1, после которого она атакует фигуру или пешку соперника. Сыгранный ход и исход партии не используются для определения темы. Группы сохраняются раздельно в одном JSON.</p>
 <p>Stockfish 19 lite ищет до пяти вариантов до глубины 16 за 2 с. При глубине ниже 12 повторяет поиск за 4 с. Реальная глубина сохраняется. Расчёт не изменяет исходные партии. Прогресс сохраняется после каждой принятой позиции в этом браузере.</p>
 </details>
 <label>Планы №6<select id="pilotHistory" disabled></select></label>
-<p id="pilotStats"></p>
+<p id="pilotStats"></p><p id="pilotCoverage"></p>
 <label>Нагрузка Stockfish<select id="pilotSpeed" disabled><option value="1" selected>×1</option><option value="1.5">×1,5</option><option value="2">×2</option><option value="3">×3</option><option value="4">×4</option><option value="5">×5</option></select></label>
 <small>На телефоне начни с ×1. Оставь вкладку открытой. После перезагрузки выбери сохранённый план и продолжи.</small>
 <progress id="pilotBar" max="1" value="0"></progress>
@@ -72,17 +77,19 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <button class="primary" id="pilotStart" disabled>Запустить №6</button>
 <button id="pilotPause" hidden>Остановить</button>
 <button id="pilotExport" disabled>Скачать JSON №6</button>
-<h3>V8.9 · выбор между близкими ходами</h3>
-<p>Для готового JSON №6 нажми «Подготовить №6 без движка» выше, затем рассчитай V8.9. Повторный запуск Stockfish не нужен.</p>
+<h3>V8.10 · выбор между близкими ходами</h3>
+<p>Для готового JSON №6 нажми «Подготовить №6 без движка» выше, затем рассчитай V8.10. Повторный запуск Stockfish не нужен.</p>
 <label>Необязательно · полные JSON или ZIP №3.1–5 для исключения ответных взятий<input type="file" id="choicesSources" multiple accept=".json,.zip"></label>
-<button class="primary" id="choicesGo" disabled>Рассчитать V8.9</button>
+<button class="primary" id="choicesGo" disabled>Рассчитать V8.10</button>
 <div id="choicesResult" hidden>
 <label>Часть исследования<select id="choicesGroup">
 <option value="random">Случайные позиции</option>
+<option value="pawn">Тема · пешечная уступка</option>
 <option value="risk">Тема · риск</option>
 <option value="material">Тема · материал</option>
 <option value="exchange">Тема · размен</option>
 </select></label>
+<p id="choicesAudit" style="white-space:pre-line"></p>
 <p id="choicesStats"></p>
 <small>Для каждого признака показаны позиции с разными легальными ходами, затем с разными близкими вариантами MultiPV, затем с подходящим сыгранным ходом. Допуск 5 п.п., глубина от 12.</small>
 <div id="choicesList" style="white-space:pre-line;font-size:14px"></div>
@@ -91,7 +98,7 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <p id="choicesProfile" style="white-space:pre-line"></p>
 </details>
 <p>SEE оценивает размен на одном поле. Отсутствие хода в пятёрке оставляем без оценки. Персональная шкала пока закрыта.</p>
-<button id="choicesSave">Скачать диагностику V8.9</button>
+<button id="choicesSave">Скачать диагностику V8.10</button>
 </div>
 </section>
 <section>
@@ -180,4 +187,4 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <p>Проверка использует готовые варианты Stockfish. При остановке её можно запустить заново. Подробные результаты доступны в JSON.</p></details>
 <div id="stats"></div>
 </section>
-</main><script type="module" src="./style-ui.js?v=8.9"></script></body></html>
+</main><script type="module" src="./style-ui.js?v=8.10"></script></body></html>

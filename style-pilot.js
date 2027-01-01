@@ -1,3 +1,4 @@
+import {pawn810} from './style-risk810.js?v=8.10';
 import {Chess} from './vendor/chess.js';
 import {exchangeAfter,VAL} from './style-v6.js?v=8.4';
 export const pilotId='last-plan.style.sample6.v1';
@@ -75,21 +76,40 @@ export function classifyOptions(c,legal){
   }
   return found;
 }
+// The new selector receives no actual move or engine result.
+export function classify810(c,legal,previousCapture=null){
+  const pool=legal.filter(m=>sq(m.to)!==previousCapture);
+  const {exchange,material}=classifyOptions(c,pool);
+  const tags={};
+  if(exchange)tags.exchange=exchange;
+  if(material)tags.material=material;
+  for(const m of pool){
+    if(m.piece!=='p'||m.captured||m.promotion)continue;
+    c._makeMove(m);
+    try{
+      if(pawn810(c,m,exchangeAfter(c,m))){tags.pawn=uci(m);break;}
+    }finally{c._undoMove();}
+  }
+  return tags;
+}
 function candidates(row){
   const {g,j,id}=row,c=new Chess(),list=[];
+  let previousCapture=null;
   for(const [i,u] of g.moves.entries()){
     const moves=c._moves();
     if(i>=20&&i%2===j&&moves.length>=2&&!c.inCheck()&&!c.isInsufficientMaterial()&&!c.isDrawByFiftyMoves()){
       const before=g.lichess.evaluations[i-1]?.eval;
-      if(Number.isFinite(before)&&Math.abs(before)<=500)list.push({i,fen:c.fen(),before});
+      if(Number.isFinite(before)&&Math.abs(before)<=500)list.push({i,fen:c.fen(),previousCapture,before});
     }
     const m=moves.find(x=>uci(x)===u);
     if(!m)throw Error('Нелегальный ход '+id+' · '+(i+1));
+    previousCapture=m.captured?sq(m.to):null;
     c._makeMove(m);
   }
   return ordered(list,p=>id+'/'+p.i);
 }
-export function selectPlayer(rows){
+export function selectPlayer(rows,extended=false,offset=null){
+  const themes=extended?['pawn','material','exchange']:topics;
   const used=new Set(),positions=new Set(),slots=[],counts=[0,0,0,0];
   const games=ordered(rows,r=>r.id).map(r=>({...r,choices:candidates(r)}));
   const order=ordered([0,1,2,3],x=>rows[0].id+'/'+x);
@@ -100,7 +120,7 @@ export function selectPlayer(rows){
       const key=p.fen.split(' ').slice(0,4).join(' ');
       if(positions.has(key))continue;
       if(theme){
-        if(!p.tags){const c=new Chess(p.fen);p.tags=classifyOptions(c,c._moves());}
+        if(!p.tags){const c=new Chess(p.fen);p.tags=extended?classify810(c,c._moves(),p.previousCapture):classifyOptions(c,c._moves());}
         if(theme==='any'?!Object.keys(p.tags).length:!p.tags[theme])continue;
       }
       used.add(row.id);positions.add(key);counts[row.cell]++;
@@ -115,17 +135,29 @@ export function selectPlayer(rows){
   // Fill random controls before calculating any thematic tags.
   for(let n=0;n<2;n++)for(const cell of order)take(cell,null);
   while(slots.length<8&&take(null,null,false)){}
-  const wish=ordered(topics,x=>rows[0].id+x);
-  wish.push(topics[rank(rows[0].id)%3]);
+  if(extended){
+    // Repeat a theme with the same colour in the other chronological half.
+    const start=offset??rank(rows[0].id)%3;
+    const flip=rank(rows[0].id+'/colour')%2;
+    for(const cell of order){
+      const theme=themes[(start+((cell%2)^flip))%3];
+      take(cell,theme)||take(cell,theme,false)||take(cell,'any')||take(cell,'any',false);
+    }
+    return slots;
+  }
+  const wish=ordered(themes,x=>rows[0].id+x);
+  wish.push(themes[rank(rows[0].id)%3]);
   for(const [k,cell] of order.entries())
     take(cell,wish[k])||take(cell,'any')||take(cell,wish[k],false)||take(cell,'any',false);
   return slots;
 }
-export async function pilotPlan(sources,progress=()=>{},active=()=>true){
+export async function pilotPlan(sources,progress=()=>{},active=()=>true,extended=false){
   const {players,count,duplicates}=collectSources(sources),batches=[];
+  const cohorts=extended?ordered([...players.values()],list=>list[0].id):[...players.values()];
+  const offsets=new Map(cohorts.map((list,i)=>[list,i%3]));
   for(const list of players.values()){
     if(!active())return null;
-    batches.push(selectPlayer(list));
+    batches.push(selectPlayer(list,extended,offsets.get(list)));
     progress(batches.length,players.size);
     await pause();
   }
@@ -133,7 +165,7 @@ export async function pilotPlan(sources,progress=()=>{},active=()=>true){
   const tasks=[];
   for(let round=0;round<12;round++)for(const list of batches)if(list[round])tasks.push(list[round]);
   if(!tasks.length)throw Error('Нет подходящих позиций после дебюта.');
-  return {schema:pilotId,players:players.size,count,duplicates,tasks,limits:{...limits},pov:'side-to-move',plyBase:0};
+  return {schema:pilotId,...(extended?{selector:"8.10"}:{}),players:players.size,count,duplicates,tasks,limits:{...limits},pov:'side-to-move',plyBase:0};
 }
 
 const win=cp=>100/(1+Math.exp(-.00368208*cp));
@@ -151,7 +183,7 @@ export function resultFor(task,r){
     lines:r.lines?.map(line=>line.slice(0,8)),lossPP:played?top-win(played[1]):null};
 }
 export function progress6(job){
-  const groups={random:0,targeted:0,risk:0,material:0,exchange:0};
+  const groups={...(job.selector==="8.10"?{pawn:0}:{}),random:0,targeted:0,risk:0,material:0,exchange:0};
   let done=0,choice=0,low=0;
   for(const t of job.tasks){
     groups[t.sample]++;
@@ -210,7 +242,7 @@ export async function readPilot(data,progress=()=>{},active=()=>true){
     const c=new Chess(t.fen),legal=c._moves();
     if(c.fen()!==t.fen||c.turn()!==(t.j?'b':'w')||c.inCheck()||c.isDraw()||legal.length<2||
        !legal.some(m=>uci(m)===t.played)||+t.fen.split(' ')[5]!==Math.floor(t.i/2)+1)fail();
-    if(t.sample==='targeted'&&(!topics.includes(t.theme)||!legal.some(m=>uci(m)===t.tags?.[t.theme])))fail();
+    if(t.sample==='targeted'&&(!(data.selector==='8.10'?['pawn','material','exchange']:topics).includes(t.theme)||!legal.some(m=>uci(m)===t.tags?.[t.theme])))fail();
     if(t.sample==='random'&&t.theme!=null)fail();
     games.add(t.game);
     const name=t.player.trim().toLowerCase();
@@ -227,6 +259,18 @@ export async function readPilot(data,progress=()=>{},active=()=>true){
     if(i%50===0){progress(i+1,data.tasks.length);await pause();}
   }
   if(people.size!==data.players||!Number.isInteger(data.count)||data.count!==people.size*40)throw Error('Проверь размер плана №6.');
-  return {schema:pilotId,players:people.size,count:data.count,duplicates:data.duplicates||0,
+  return {schema:pilotId,...(data.selector==="8.10"?{selector:"8.10"}:{}),players:people.size,count:data.count,duplicates:data.duplicates||0,
     tasks,limits:{...limits},pov:'side-to-move',plyBase:0};
+}
+
+export function coverage810(tasks){
+  const groups={};
+  for(const t of tasks){
+    const key=t.theme||'random',people=groups[key]??=new Map();
+    const name=t.player.trim().toLowerCase();
+    people.set(name,(people.get(name)||0)|(1<<t.half));
+  }
+  return Object.fromEntries(Object.entries(groups).map(([k,people])=>[k,{
+    players:people.size,both:[...people.values()].filter(x=>x===3).length
+  }]));
 }
