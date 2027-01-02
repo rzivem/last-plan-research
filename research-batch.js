@@ -1,4 +1,5 @@
 import {importCollection,fromCollection} from './research-sample.js?v=15';
+import {readContinuations} from './core/read-continuations.js';
 
 export async function readFiles(files,progress=()=>{}){
   const sources=[];
@@ -54,6 +55,8 @@ export async function savedRuns(files,progress=()=>{}){
             throw Error('Неполные или некорректные оценки в партии '+(i+1)+'.');
           g.savedAnalysis=Object.fromEntries(['v','whiteCp','best','mpv','pv','depth','milliseconds','refined','workerLoad','mpvDepths','engineBest','audit']
             .filter(k=>a[k]!=null).map(k=>[k,a[k]]));
+          const continuations=readContinuations(g,a);
+          if(continuations!==null)g.savedAnalysis.continuations=continuations;
         }
         runs.push(r);
       }

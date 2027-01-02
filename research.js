@@ -1,3 +1,4 @@
+import {saveRecord} from './core/save-record.js';
 import {chessRequests} from './chesscom-requests.js?v=1';
 import {cooldown,delayFor,recover} from './research-recovery.js?v=1';
 import {reportV8} from './detector-v8.js?v=1';
@@ -5,7 +6,7 @@ import {planBatch,auditNext} from './research-audit.js?v=3';
 import {auditSummary} from './research-core.js?v=15';
 import {openBands,splitSeries,validateWindow} from './research-series.js?v=1';
 import {seriesStats} from './research-window.js?v=1';
-import {processQueue,detector} from './research-queue.js?v=3';
+import {processQueue,detector} from './research-queue.js?v=4';
 import {HISTORY,studyIds,recordIds,upgradeHistory,gameHistory} from './research-history.js?v=2';
 import {createPool,speeds} from './research-pool.js?v=5';
 import {compareVersions} from './detector-v7.js?v=1';
@@ -13,7 +14,7 @@ import {families} from './priorities.js?v=2';
 import {summary,opponentSummary,exportStudy} from './research-core.js?v=15';
 import {stopEngine,releaseEngine} from './research-engine.js?v=6';
 import {GROUPS,CAUSES} from './weaknesses.js?v=8';
-import {savedRuns,readFiles,batchRuns,nextIndex,reportsZip} from './research-batch.js?v=10';
+import {savedRuns,readFiles,batchRuns,nextIndex,reportsZip} from './research-batch.js?v=11';
 import {bandCounts,splitBands,sample,newStudy,collect,fromCollection,exportCollection} from './research-sample.js?v=15';
 const $=id=>document.getElementById(id),status=s=>$('status').textContent=s;
 const result=req=>new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error);});
@@ -26,15 +27,7 @@ const {request,abortRequests}=client;
 
 const active=()=>!halt;
 function check(){if(halt)throw Error('Пауза');}
-function save(game,register=false,finished=null){
-  return new Promise((ok,no)=>{
-    const tx=db.transaction(register||game?['runs','games',HISTORY]:['runs','games'],'readwrite');
-    tx.oncomplete=ok;tx.onabort=()=>no(tx.error||Error('Ошибка сохранения'));
-    tx.objectStore('runs').put(finished?{...run,jobs:run.jobs.filter(w=>w!==finished)}:run);
-    if(register)recordIds(tx,studyIds(run));
-    if(game){tx.objectStore('games').put({study:run.id,id:game.id,data:game});recordIds(tx,[game.id]);}
-  });
-}
+function save(game,register=false,finished=null){return saveRecord(db,run,game,register,finished)}
 const goal=()=>run.available??run.options.count;
 const complete=()=>run.batch?(run.collection?'Файлы готовы. Выбери глубину для всей очереди.':next()<0?'Все файлы разобраны. Отчёты можно скачать одним архивом.':'Очередь на паузе.'):run.collection?'Выборка сохранена · '+run.collection.length+' из '+run.options.count+'. Выбери глубину и запусти анализ.':goal()<run.options.count?'Архив исчерпан. Найдено '+goal()+' из '+run.options.count+'. Игрок не менялся.':'Исследование завершено.';
 function controls(){

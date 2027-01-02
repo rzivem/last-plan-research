@@ -1,0 +1,12 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Last Plan · Проверка IndexedDB</title>
+<h1>Проверка IndexedDB</h1>
+<p>Только синтетические записи во временной базе. Движок не запускается.</p>
+<pre id="result">Проверяю…</pre>
+<script type="module">
+const output=document.getElementById('result');
+try{
+ const {verify}=await import('./storage-check.js');
+ output.textContent=JSON.stringify(await verify(),null,2);
+}catch(e){output.textContent='Ошибка: '+e.message+' '+e.stack}
+</script></html>

@@ -254,6 +254,8 @@ async function evalPos(fen, job, depth, slot) {
     if(job!==rvJob)return null;
     if(ok){
       const first=full[0],mpv=full.map(x=>[x.move,x.cp]);
+      // Copy from this iteration only. The pool caches just the ordinary result.
+      if(depth.onLines)depth.onLines(full.map(x=>x.line.trim().split(/\s+/).slice(0,7)));
       return {pv:principalLine(fen,first.line),depth:first.depth,cp:first.cp,best:first.move,
         engineBest:bm,cp2:full[1]?.cp??null,mpv,mpvDepths:full.map(x=>x.depth),
         ...(depth.audit?{lines:full.map(x=>principalLine(fen,x.line,32))}:{})};

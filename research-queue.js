@@ -1,3 +1,4 @@
+import {beginCollection,selectionAt,recordSelected,attachCollection,persistOptional} from './core/pass-records.js';
 import {refineV8} from './research-audit.js?v=3';
 import {emptyAnalysis,appendScore,replaceScore,replay,finishGame} from './research-core.js?v=15';
 import {deepTargets,readyBook} from './research-engine.js?v=6';
@@ -50,6 +51,7 @@ export async function processQueue({run,games,pool,active,fill,save,complete,ana
     let st=states.get(w);
     if(!st){
       const fens=replay(w.g);
+      if(!run.reuse&&!run.extrasDisabled)beginCollection(w,run.options.continuations);
       st={fens,issued:w.a.whiteCp.length,buffer:new Map(),retry:[]};
       states.set(w,st);
     }
@@ -71,13 +73,19 @@ export async function processQueue({run,games,pool,active,fill,save,complete,ana
     const limits=w.probe?{d:w.probe.depth,t:w.probe.depth===16?4500:8000,audit:true}:s.deep?run.options.deep:run.options.limits;
     w.a.workerLoad=pool.stats.speed;
     slot.job=w;slot.running=true;
-    launch(pool.compute(slot,s.fens[i],limits),r=>{
+    const selection=selectionAt(w,i);
+    let lines;
+    const capture=selection&&!w.probe&&(s.deep||selection.random||selection.thematic);
+    const request=capture?{...limits,onLines:value=>{lines=value}}:limits;
+    launch(pool.compute(slot,s.fens[i],request),r=>{
       slot.running=false;
       if(!r){s.retry.push(j);return;}
-      s.buffer.set(j,r);
+      s.buffer.set(j,{r,lines});
       let k=s.deep?w.next:w.a.whiteCp.length;
       while(s.buffer.has(k)){
-        const result=s.buffer.get(k);s.buffer.delete(k);
+        const {r:result,lines:pv}=s.buffer.get(k);s.buffer.delete(k);
+        const index=s.deep?w.targets[k]:k;
+        if(!w.probe&&w.collection05)recordSelected(w,s.fens[index],index,result,limits,!!s.deep,pv);
         if(w.probe){
           const index=w.targets[k],pos=w.probe.positions.find(x=>x.i===index);
           pos.passes.push({...result,target:w.probe.depth});
@@ -109,7 +117,8 @@ export async function processQueue({run,games,pool,active,fill,save,complete,ana
           if(!run.reuse&&run.options.smart&&run.options.v8&&refineV8(w,game)){
             states.delete(w);detecting=null;dirty+=5;return;
           }
-          launch(complete(w,game),()=>{states.delete(w);detecting=null;});
+          attachCollection(w,game);
+          launch(w.collection05?persistOptional(run,game,()=>complete(w,game)):complete(w,game),()=>{states.delete(w);detecting=null;});
         });
       }
       // Prepare one extra game, with bounded detector backlog.
@@ -139,7 +148,7 @@ export async function processQueue({run,games,pool,active,fill,save,complete,ana
         }
       }
       if(dirty>=5&&!saving){
-        dirty=0;saving=true;launch(save(),()=>{saving=false;});
+        dirty=0;saving=true;launch(persistOptional(run,null,save),()=>{saving=false;});
       }
       snapshot();
       if(!tasks.size&&!events.length){
