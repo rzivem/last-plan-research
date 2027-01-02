@@ -101,7 +101,7 @@ function features(c,pre,post,m,context,net){
     clamp((attack(y)-attack(x)+a.shield-b.shield)/5),
     net===null?null:+(net<0),
     net===null?null:+(!!m.captured&&m.captured!=='p'&&piece&&Math.abs(VAL[m.piece]-VAL[m.captured])<=1&&Math.abs(net)<=1),
-    +offered,+(heavy(pre)>26&&heavy(post)<=26),net===null?null:+(!!m.captured&&net>=1)
+    net===null&&piece&&!m.captured?null:+offered,+(heavy(pre)>26&&heavy(post)<=26),net===null?null:+(!!m.captured&&net>=1)
   ];
 }
 function context(pre,s,legal,previous){

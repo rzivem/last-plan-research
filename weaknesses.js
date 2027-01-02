@@ -1,3 +1,4 @@
+import {known,nonLosing} from './see-result.js';
 // Engine-free weakness analysis. No DOM, persistence, or writes to the game.
 // cp and after in assessPosition both use the player's perspective.
 // All ply indexes are zero-based, as in neutralReview. Only actual replies
@@ -8,7 +9,7 @@ import {see,VAL} from './style-v4.js?v=4';
 import {openingLine,phaseOf} from './openings.js?v=3';
 
 import {researchCause,variation} from './research-tactics.js?v=2';
-export const WEAKNESS_VERSION=6;
+export const WEAKNESS_VERSION=7;
 export const GROUPS={
   awareness:'Тактическая внимательность',tactics:'Реализация тактики',
   opening:'Дебют и развитие',king:'Безопасность короля',pawns:'Пешечная структура',
@@ -80,7 +81,7 @@ function tactic(ids){
 }
 // Count pre-existing direct threats independently of the player's choice.
 // A hypothetical pass is undefined in check. SEE includes legal recaptures.
-function threats(c,side=c.turn()){
+function threats(c,side=c.turn(),unresolved=new Set()){
   const risk=new Set();
   const parts=c.fen().split(' ');
   if(c.turn()===side){
@@ -91,7 +92,9 @@ function threats(c,side=c.turn()){
   for(const m of enemy._moves()){
     if(!m.captured||m.captured==='p')continue;
     const sq=n=>'abcdefgh'[n&7]+(8-(n>>4));
-    if(see(fen,sq(m.from)+sq(m.to)+(m.promotion||''))>=3)risk.add(sq(m.to));
+    const net=see(fen,sq(m.from)+sq(m.to)+(m.promotion||''));
+    if(!known(net))unresolved.add(sq(m.to));
+    else if(net>=3)risk.add(sq(m.to));
   }
   return risk;
 }
@@ -112,15 +115,16 @@ function priorForks(c,optimal,ply){
     enemy._undoMove();
     if(!double)continue;
     const u=sq(m.from)+dest;
-    if(see(fen,u)<0||tactic(events(fen,u,{ply:ply+1}))!=='fork')continue;
-    if(!sameThreat(optimal,u,'fork',ply,fen))result.push(u);
+    if(!nonLosing(see(fen,u))||tactic(events(fen,u,{ply:ply+1}))!=='fork')continue;
+    if(sameThreat(optimal,u,'fork',ply,fen)===false)result.push(u);
   }
   return result;
 }
 function sameThreat(optimal,u,kind,ply,actual){
   try{play(new Chess(optimal.fen()),u);}catch{return false;}
   const net=see(actual,u),alt=see(optimal.fen(),u);
-  if(net!==null&&alt!==null&&net>=0&&(alt<0||net-alt>=3))return false;
+  if(!known(net)||!known(alt))return null;
+  if(net>=0&&(alt<0||net-alt>=3))return false;
   return tactic(events(optimal.fen(),u,{ply:ply+1}))===kind;
 }
 const missed={fork:'missedFork',pin:'missedPin',skewer:'missedSkewer',discovery:'missedDiscovery'};
@@ -142,16 +146,17 @@ export function assessPosition({fen,played,best,reply,cp,after,lines,ply=0,previ
   const bestMate=top.san.endsWith('#');
   const ctx={ply,previous,twoBack,lines};
   const bestIds=events(fen,best,ctx), attack=tactic(bestIds);
-  const remaining=risk.size?threats(optimal,c.turn()):risk;
-  const preventable=new Set([...risk].filter(x=>!remaining.has(x)));
+  const unresolved=new Set();
+  const remaining=risk.size?threats(optimal,c.turn(),unresolved):risk;
+  const preventable=new Set([...risk].filter(x=>!remaining.has(x)&&!unresolved.has(x)));
   if(preventable.size)opportunities.add('ignoredThreat');
   const forks=priorForks(c,optimal,ply);
   if(forks.length)opportunities.add('fork');
   if(bestMate)opportunities.add('missedMate');
   if(!bestMate&&bestGain>0)opportunities.add('missedMaterial');
   if(!bestMate&&attack)opportunities.add(missed[attack]);
-  if(bestIds.has('18.7')&&cp>=100&&see(fen,best)>=0)opportunities.add('missedMateThreat');
-  if(phase==='end'&&bestIds.has('19.4')&&cp>=100&&see(fen,best)>=0)opportunities.add('missedAdvance');
+  if(bestIds.has('18.7')&&cp>=100&&nonLosing(see(fen,best)))opportunities.add('missedMateThreat');
+  if(phase==='end'&&bestIds.has('19.4')&&cp>=100&&nonLosing(see(fen,best)))opportunities.add('missedAdvance');
   if(phase==='open'&&bestIds.has('11.1')&&!bestIds.has('21.17')&&legal.some(m=>m.piece==='q'))
     opportunities.add('queen');
   if(cp>90000&&cp<99900)opportunities.add('missedForcedMate');
@@ -209,10 +214,10 @@ export function assessPosition({fen,played,best,reply,cp,after,lines,ply=0,previ
   if(recapture&&move.captured&&gave===0)base.materialContext={net:0,equalExchange:true};
   if(answer?.captured&&answer.captured!=='p'&&gain>=3&&preventable.has(answer.to)&&!recapture)return result('ignoredThreat','reply');
   if(answer?.captured&&answer.captured!=='p'&&gain>=3&&
-     (recapture?localLoss&&!compensated:own.has('28.1')&&!(won>0)))
+     (recapture?localLoss&&!compensated:own.has('28.1')&&known(won)&&won<=0))
     return result(move.captured&&recapture?'giveaway':'hanging','reply');
   if(bestGain>=3&&won!==null&&won<bestGain&&best!==played)return result('missedMaterial','best');
-  if(counter&&answer&&(counter!=='fork'||see(chosen.fen(),answer.lan)>=0)&&!sameThreat(optimal,answer.lan,counter,ply,chosen.fen()))return result(counter,'reply');
+  if(counter&&answer&&(counter!=='fork'||nonLosing(see(chosen.fen(),answer.lan)))&&sameThreat(optimal,answer.lan,counter,ply,chosen.fen())===false)return result(counter,'reply');
   if(bestGain>0&&won!==null&&won<bestGain&&best!==played)return result('missedMaterial','best');
   if(attack&&tactic(own)!==attack)return result(missed[attack],'best');
   for(const [id,cause] of [['19.11','opposition'],['28.11','trade'],['28.8','castle'],['16.5','shield'],
@@ -302,7 +307,7 @@ export function summarizeWeaknesses(results){
   report.unresolvedByPhase=Object.fromEntries(['open','mid','end'].map(k=>[k,{errors:0,weight:0,unresolved:0,unresolvedWeight:0}]));
   report.episodes=0;report.recurring=[];
   for(const r of results){
-    if(!r||![1,2,3,4,5,WEAKNESS_VERSION].includes(r.version)){report.skipped++;continue;}
+    if(!r||![1,2,3,4,5,6,WEAKNESS_VERSION].includes(r.version)){report.skipped++;continue;}
     if(r.version<WEAKNESS_VERSION)report.legacyGames++;
     report.analyzedGames++;report.decisions+=r.decisions;
     for(const [k,n] of Object.entries(r.counts)){

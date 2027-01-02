@@ -88,7 +88,7 @@ let current,report,report8;
 export function showLab(run,games){
   // A paused engine pass may add lines without advancing the game counter.
   const partial=run&&games[run.done]?.roots?.map(r=>r?.stage??'-').join(',')||'';
-  const id=run&&[run.id,run.done,run.started||false,partial,reference7.id].join('/');
+  const id=run&&[run.id,run.done,run.started||false,partial,reference7.id,'see2'].join('/');
   $('positionLab').hidden=!id;
   if(current!==id){
     current=id;report=null;report8=null;

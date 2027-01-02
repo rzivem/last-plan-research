@@ -2,7 +2,7 @@ import {recover} from './research-recovery.js?v=1';
 import {installPilot} from './style-pilot-ui.js?v=8.11';
 import {rapidExport,rapidRange,rapidEstimate} from './style-rapid.js';
 import {collectFiles,collect,complete,draft,enqueue,reconcile,addHistory,historyFromReport} from './style-lichess.js?v=4';
-import {showLab,study} from './style-lab.js?v=9.3';
+import {showLab,study} from './style-lab.js?v=9.3.2';
 import {schema,readStudies,plan,processGame,summarize,levels,legacyLevels,detector,detect} from './style-study.js?v=6.3';
 import {reference as v5Reference} from './style-v5.js?v=5';
 import {reference} from './style-v6.js?v=6';

@@ -143,7 +143,7 @@ export function measure(g){
       return features(pre,after,x,memory[j],net,captureBack(x));
     };
     const contrasts=options.length>=2&&options.includes(m)?options.map(evaluate):[];
-    const net=can&&!contrasts.length&&m.captured?see(fen,u):0;
+    const net=can&&!contrasts.length?see(fen,u):null;
     c._makeMove(m);
     const post=position(c),after=state(post,s),op=state(post,other(s));
     if(i<20){

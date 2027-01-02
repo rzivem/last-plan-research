@@ -207,7 +207,7 @@ function candidate(c,m,before,previous,ctx) {
     const repliesTo=replies.filter(r=>r.captured&&capSquare(r)===m.to);
     const forcing=check&&replies.length===1;
     // Match the material evaluation to the actual legal reply used for phase evidence.
-    const takeback=m.captured&&repliesTo.find(r=>withMove(c,r,()=>exchangeAfter(c,r)===gain(m)-net));
+    const takeback=net!==null&&m.captured&&repliesTo.find(r=>withMove(c,r,()=>exchangeAfter(c,r)===gain(m)-net));
     const pair=(reply,retake)=>{
       const state=snapshot(c,ownColor);
       return {end:endgame(state),draw:c.isInsufficientMaterial(),last:!state.nonPawn,
