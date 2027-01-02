@@ -78,6 +78,7 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <label>Файлы из <a href="https://database.lichess.org/" target="_blank" rel="noopener">открытой базы</a> · PGN, GZ или ZST при поддержке браузером<input id="lcFiles" type="file" multiple></label>
 <p>Если выбраны файлы, поиск идёт только в них. Учитываются партии с оценками за те же 180 дней. Серии заполняются в порядке файла. При паузе сохраняются полные серии. Для продолжения снова выбери файлы.</p>
 </details>
+<p>Сбор можно вести во время анализа. У каждого процесса своя пауза. При параллельном сборе новая выборка появится в истории.</p>
 <button id="lcStart" class="primary" disabled>Собрать партии</button>
 <button id="lcStop" hidden>Пауза сбора</button>
 <p id="lcProgress" role="status"></p><small id="lcGroups"></small>
@@ -233,4 +234,4 @@ details{margin:16px 0}details label{display:block;margin-top:12px}progress{width
 <p>Проверка использует готовые варианты Stockfish. При остановке её можно запустить заново. Подробные результаты доступны в JSON.</p></details>
 <div id="stats"></div>
 </section>
-</main><script type="module" src="./style-ui.js?v=9.3.2"></script><script type="module" src="./style-chesscom.js?v=1"></script></body></html>
+</main><script type="module" src="./style-ui.js?v=9.3.3"></script><script type="module" src="./style-chesscom.js?v=1"></script></body></html>

@@ -41,20 +41,28 @@ function save(i){
     if(i!=null)store.put(games[i],[run.id,i]);
   });
 }
+let sampling=false,importing=false,ready=false,overlap=false;
+function sampleControls(){
+  const blocked=!ready||sampling||importing;
+  for(const id of ['lcHistoryFiles','lcHistoryAdd','lcArenas','lcFiles','lcStart','lcClear','lcNames'])$(id).disabled=blocked;
+  for(const id of ['lcPreset','lcFirst','lcLast','lcPeople','lcCount','lcStrict'])$(id).disabled=blocked||!!pending;
+  $('read').disabled=busy||sampling;
+  $('copy').disabled=busy||sampling||!run;
+}
 function lock(flag){
   pilot.lock(flag);
   busy=flag;
-  for(const id of ['lcPreset','lcFirst','lcLast','lcPeople','lcCount','lcStrict','lcHistoryFiles','lcHistoryAdd','lcArenas','lcFiles','lcStart','lcClear','lcNames','v93Go','v93Probe','v92Go','v91Go','v9Go','v9Pilot','v8Go','v87Go','v86Go','v85Go','v84Go','v83Go','v80Go','v8File','positionGo','positionFile','read','copy','audit','history','go','files','names','mode','speed','full','summary'])$(id).disabled=flag;
+  if(flag&&sampling)overlap=true;
+  for(const id of ['v93Go','v93Probe','v92Go','v91Go','v9Go','v9Pilot','v8Go','v87Go','v86Go','v85Go','v84Go','v83Go','v80Go','v8File','positionGo','positionFile','audit','history','go','files','names','mode','speed','full','summary'])$(id).disabled=flag;
   $('pause').hidden=!active;
   if(!flag){
-    for(const id of ['lcPreset','lcFirst','lcLast','lcPeople','lcCount','lcStrict'])$(id).disabled=!!pending;
     $('go').disabled=!run||legacy()||run.done===games.length;
-    $('copy').disabled=!run;
     $('audit').disabled=!run||legacy()||run.done!==games.length;
     $('mode').disabled=!!run?.started;
     $('full').disabled=$('summary').disabled=!run;
     $('go').textContent=run?.started?'Продолжить':'Начать';
   }
+  sampleControls();
 }
 function display(){
   $('positionStatus').textContent='';
@@ -110,17 +118,28 @@ async function load(id){
   if(!meta||list.length!==meta.count)throw Error('Неполная запись');
   run=meta;games=list;display();
 }
+function withSampleLock(fn){
+  if(!navigator.locks)return fn();
+  return navigator.locks.request('last-plan-style-sample',{ifAvailable:true},async lock=>{
+    if(!lock)throw Error('Сбор или импорт уже выполняется в другой вкладке.');
+    await fn();
+  });
+}
+async function sampleTask(fn){
+  if(!ready||sampling||importing)return;
+  sampling=true;overlap=busy;sampleControls();
+  try{await withSampleLock(fn);}
+  catch(e){describe(e.message);}
+  finally{sampling=false;if(!busy)lock(false);else sampleControls();}
+}
 async function task(fn,exclusive=false){
-  if(busy)return;
-  lock(true);
+  if(busy||(exclusive&&sampling))return;
+  importing=exclusive;lock(true);
   try{
-    if(exclusive&&navigator.locks){
-      await navigator.locks.request('last-plan-style-sample',{ifAvailable:true},async lock=>{
-        if(!lock)throw Error('Сбор или импорт уже выполняется в другой вкладке.');
-        await fn();
-      });
-    }else await fn();
-  }catch(e){report(e);if(exclusive)$('lcProgress').textContent=e.message;}finally{lock(false);}
+    if(exclusive)await withSampleLock(fn);
+    else await fn();
+  }catch(e){report(e);if(exclusive)$('lcProgress').textContent=e.message;}
+  finally{importing=false;lock(false);}
 }
 $('history').onchange=()=>task(()=>load($('history').value));
 $('read').onclick=()=>task(async()=>{
@@ -151,7 +170,7 @@ function previewRapid(){
 for(const id of ['lcFirst','lcLast'])$(id).addEventListener('change',previewRapid);
 previewRapid();
 $('lcPreset').onclick=()=>{
-  if(pending||busy)return;
+  if(pending||sampling||importing||!ready)return;
   $('lcFirst').value='1100';$('lcLast').value='1400';
   $('lcPeople').value='10';$('lcCount').value='40';$('lcStrict').checked=true;
   previewRapid();
@@ -162,7 +181,7 @@ function describe(message=''){
   $('lcStop').hidden=!controller;
   $('lcClear').hidden=!d||!!controller;
   $('lcStart').textContent=d?'Продолжить сбор':'Собрать партии';
-  for(const id of ['lcPreset','lcFirst','lcLast','lcPeople','lcCount','lcStrict'])$(id).disabled=busy||!!d;
+  sampleControls();
   $('lcProgress').textContent=message;
   $('lcGroups').replaceChildren();
   $('lcHistorySize').textContent='Участников из прежних исследований · '+historySize;
@@ -187,26 +206,30 @@ async function historyRegistry(){
   const tx=db.transaction(['runs','games']);
   const runs=await request(tx.objectStore('runs').getAll());
   for(const r of runs)for(const id of r.lichess?.ids||[])registry.ids.add(id);
-  // Scan existing game records, including imported full JSON and archives.
-  await new Promise((resolve,reject)=>{
-    const tx=db.transaction('games');
-    const req=tx.objectStore('games').openCursor();
-    req.onerror=()=>reject(req.error);tx.onabort=()=>reject(tx.error);
-    req.onsuccess=()=>{
-      const cursor=req.result;
-      if(!cursor){resolve();return;}
-      if(Array.isArray(cursor.key))addHistory(registry,cursor.value);
-      else if(cursor.key===historyKey){
-        for(const id of cursor.value.ids||[])registry.ids.add(id);
-        for(const name of cursor.value.names||[])registry.names.add(name);
-      }
-      cursor.continue();
-    };
-  });
+  // Bound each read transaction so analysis checkpoints can interleave with a large history.
+  const old=await request(db.transaction('games').objectStore('games').get(historyKey));
+  for(const id of old?.ids||[])registry.ids.add(id);
+  for(const name of old?.names||[])registry.names.add(name);
+  let last;
+  do{
+    const range=IDBKeyRange.lowerBound(last||[],!!last);
+    last=await new Promise((resolve,reject)=>{
+      const tx=db.transaction('games'),req=tx.objectStore('games').openCursor(range);
+      let count=0;
+      req.onerror=()=>reject(req.error);tx.onabort=()=>reject(tx.error);
+      req.onsuccess=()=>{
+        const cursor=req.result;
+        if(!cursor){resolve(null);return;}
+        addHistory(registry,cursor.value);
+        if(++count===64)resolve(cursor.key);
+        else cursor.continue();
+      };
+    });
+  }while(last);
   historySize=registry.names.size;
   return registry;
 }
-$('lcHistoryAdd').onclick=()=>task(async()=>{
+$('lcHistoryAdd').onclick=()=>sampleTask(async()=>{
   const files=[...$('lcHistoryFiles').files];
   if(!files.length)throw Error('Выбери JSON прежних исследований Lichess.');
   const old=await request(db.transaction('games').objectStore('games').get(historyKey));
@@ -216,13 +239,13 @@ $('lcHistoryAdd').onclick=()=>task(async()=>{
   $('lcHistoryFiles').value='';
   await historyRegistry();
   describe('Список исключений обновлён. Исходные исследования не изменены.');
-},true);
-$('lcClear').onclick=()=>task(async()=>{
+});
+$('lcClear').onclick=()=>sampleTask(async()=>{
   if(!confirm('Сбросить незавершённый сбор Lichess? Готовые выборки сохранятся.'))return;
   pending=null;$('lcStrict').checked=true;await checkpoint();describe();
-},true);
+});
 $('lcStop').onclick=()=>controller?.abort();
-$('lcStart').onclick=()=>task(async()=>{
+$('lcStart').onclick=()=>sampleTask(async()=>{
   try{
     // Refresh the shared draft after acquiring the cross-tab lock.
     pending=await request(db.transaction('games').objectStore('games').get(draftKey));
@@ -262,18 +285,24 @@ $('lcStart').onclick=()=>task(async()=>{
       meta.needed+=plan(g).indices.length;
       if(i%10===0)await new Promise(r=>setTimeout(r,0));
     }
-    await register(meta,list,true);
+    const opened=await register(meta,list,true);
     historySize=new Set([...history.names,...list.flatMap(g=>g.players.map(p=>p.name.toLowerCase()))]).size;
     pending=null;$('lcStrict').checked=true;$('lcNames').value='';$('lcFiles').value='';$('lcArenas').value='';
-    describe('Готово · '+list.length+' партий. Выборка открыта ниже.');
+    describe('Готово · '+list.length+' партий. '+(opened?'Выборка открыта ниже.':'Выборка сохранена в истории. Текущая выборка осталась открытой.'));
   }catch(e){
     controller=null;
     describe(e.name==='AbortError'?'Пауза. Сбор сохранён.':'Сбор остановлен · '+e.message);
   }
-},true);
+});
 async function register(meta,list,finish=false){
   await write((runs,store)=>{if(finish)store.delete(draftKey);runs.put(meta,meta.id);list.forEach((g,i)=>store.put(g,[meta.id,i]));});
-  run=meta;games=list;$('history').prepend(new Option(run.title,run.id));$('history').value=run.id;display();
+  // A concurrent analysis may finish or pause while the collection is still running.
+  const open=!finish||(!busy&&(!overlap||!run));
+  const history=$('history'),selected=history.value;
+  history.prepend(new Option(meta.title,meta.id));
+  if(!open){history.value=selected;return false;}
+  run=meta;games=list;history.value=meta.id;display();
+  return true;
 }
 $('copy').onclick=()=>task(async()=>{
   if(!run||!legacy())return;
@@ -387,4 +416,5 @@ task(async()=>{
   for(const x of runs.sort((a,b)=>(b.created||0)-(a.created||0)))$('history').add(new Option(x.title,x.id));
   if(runs.length)await load(runs[0].id);
   else status('Выбери файл и подготовь выборку.');
+  ready=true;
 });
